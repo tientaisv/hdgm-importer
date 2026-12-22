@@ -1,0 +1,799 @@
+<?php
+/**
+ * Import engine: fetch -> dedupe -> clean -> sideload images -> insert post.
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class HDGM_Importer {
+
+	private static $instance = null;
+
+	public static function instance() {
+		if ( null === self::$instance ) {
+			self::$instance = new self();
+		}
+		return self::$instance;
+	}
+
+	/**
+	 * Run one import pass.
+	 *
+	 * @param string $trigger 'cron' or 'manual'.
+	 * @return array Summary: imported (list), skipped, errors, message.
+	 */
+	public function run( $trigger = 'cron' ) {
+		$summary = array(
+			'time'     => current_time( 'mysql' ),
+			'trigger'  => $trigger,
+			'imported' => array(),
+			'skipped'  => 0,
+			'errors'   => array(),
+		);
+
+		if ( get_transient( 'hdgm_importer_lock' ) ) {
+			$summary['errors'][] = __( 'Một lượt lấy bài khác đang chạy, bỏ qua lượt này.', 'hdgm-importer' );
+			return $summary;
+		}
+		set_transient( 'hdgm_importer_lock', 1, 10 * MINUTE_IN_SECONDS );
+
+		try {
+			$settings = hdgm_importer_settings();
+			$enabled  = $this->enabled_categories( $settings );
+			if ( empty( $enabled ) ) {
+				$summary['errors'][] = __( 'Chưa bật danh mục nào để lấy bài.', 'hdgm-importer' );
+				return $summary;
+			}
+			$per_run = max( 1, min( 50, (int) $settings['per_run'] ) );
+
+			// Collect fresh candidates per category.
+			$queues = array();
+			foreach ( $enabled as $code => $map ) {
+				$queues[ $code ] = $this->fresh_candidates( $code, $per_run, $summary );
+			}
+
+			// Round-robin across categories until the per-run quota is filled.
+			$selected = array();
+			$seen     = array();
+			while ( count( $selected ) < $per_run ) {
+				$progress = false;
+				foreach ( $queues as $code => &$queue ) {
+					if ( count( $selected ) >= $per_run ) {
+						break;
+					}
+					while ( ! empty( $queue ) ) {
+						$item = array_shift( $queue );
+						if ( isset( $seen[ $item['id'] ] ) ) {
+							continue;
+						}
+						$seen[ $item['id'] ]       = true;
+						$item['_source_category']  = $code;
+						$selected[]                = $item;
+						$progress                  = true;
+						break;
+					}
+				}
+				unset( $queue );
+				if ( ! $progress ) {
+					break;
+				}
+			}
+
+			// Oldest first so the local timeline keeps source order.
+			usort(
+				$selected,
+				static function ( $a, $b ) {
+					return strcmp( (string) ( $a['publishDate'] ?? '' ), (string) ( $b['publishDate'] ?? '' ) );
+				}
+			);
+
+			foreach ( $selected as $item ) {
+				$result = $this->import_article( $item, $settings, $enabled );
+				if ( is_wp_error( $result ) ) {
+					$summary['errors'][] = sprintf( '%s: %s', $item['title'] ?? $item['id'], $result->get_error_message() );
+				} else {
+					$summary['imported'][] = $result;
+				}
+			}
+		} finally {
+			delete_transient( 'hdgm_importer_lock' );
+			update_option( HDGM_IMPORTER_LOG_OPTION, $summary, false );
+		}
+
+		return $summary;
+	}
+
+	private function enabled_categories( $settings ) {
+		$enabled = array();
+		foreach ( (array) $settings['category_map'] as $code => $map ) {
+			if ( ! empty( $map['enabled'] ) ) {
+				$enabled[ sanitize_key( $code ) ] = $map;
+			}
+		}
+		return $enabled;
+	}
+
+	/**
+	 * New (not yet imported) article summaries in one category.
+	 * Pages newest-first and stops once a whole page is already imported.
+	 */
+	private function fresh_candidates( $code, $limit, &$summary ) {
+		$fresh = array();
+		for ( $page = 1; $page <= 5 && count( $fresh ) < $limit; $page++ ) {
+			$items = HDGM_API::articles_by_category( $code, $page, 20 );
+			if ( is_wp_error( $items ) ) {
+				$summary['errors'][] = sprintf( '[%s] %s', $code, $items->get_error_message() );
+				break;
+			}
+			if ( empty( $items ) ) {
+				break;
+			}
+			$new_on_page = 0;
+			foreach ( $items as $item ) {
+				if ( empty( $item['id'] ) || empty( $item['link'] ) ) {
+					continue;
+				}
+				if ( $this->already_imported( $item['id'] ) ) {
+					$summary['skipped']++;
+					continue;
+				}
+				$new_on_page++;
+				if ( count( $fresh ) < $limit ) {
+					$fresh[] = $item;
+				}
+			}
+			if ( 0 === $new_on_page ) {
+				break; // Everything older is imported too.
+			}
+		}
+		return $fresh;
+	}
+
+	public function already_imported( $source_id ) {
+		global $wpdb;
+		$table = hdgm_importer_table();
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix.
+		$found = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE source_id = %s", $source_id ) );
+		if ( $found ) {
+			return true;
+		}
+		$by_meta = get_posts(
+			array(
+				'post_type'      => 'post',
+				'post_status'    => 'any',
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+				'meta_key'       => '_hdgm_source_id',
+				'meta_value'     => $source_id,
+			)
+		);
+		return ! empty( $by_meta );
+	}
+
+	/**
+	 * Post ID previously imported from this source article, or 0.
+	 */
+	public function existing_post_id( $source_id ) {
+		global $wpdb;
+		$table = hdgm_importer_table();
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix.
+		$post_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT post_id FROM {$table} WHERE source_id = %s", $source_id ) );
+		if ( $post_id && get_post( $post_id ) ) {
+			return $post_id;
+		}
+		$by_meta = get_posts(
+			array(
+				'post_type'      => 'post',
+				'post_status'    => 'any',
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+				'meta_key'       => '_hdgm_source_id',
+				'meta_value'     => $source_id,
+			)
+		);
+		return ! empty( $by_meta ) ? (int) $by_meta[0] : 0;
+	}
+
+	/**
+	 * Extract the article slug from a pasted source link (or bare slug).
+	 * Returns slug string or WP_Error for anything that is not an
+	 * hdgmvietnam.com article link.
+	 */
+	public static function slug_from_link( $link ) {
+		$link = trim( (string) $link );
+		if ( preg_match( '~^https?://(?:www\.)?hdgmvietnam\.com/chi-tiet/([^/?#\s]+)~i', $link, $m ) ) {
+			// Keep the slug byte-for-byte (source slugs contain double hyphens
+			// that sanitize_title() would collapse and break the API lookup).
+			$slug = urldecode( $m[1] );
+			return preg_match( '/^[A-Za-z0-9_-]+$/', $slug ) ? $slug : new WP_Error( 'hdgm_bad_link', __( 'Link bài viết không hợp lệ.', 'hdgm-importer' ) );
+		}
+		if ( preg_match( '/^[a-z0-9]+(?:-[a-z0-9]+)+$/', $link ) ) {
+			return $link;
+		}
+		return new WP_Error(
+			'hdgm_bad_link',
+			sprintf(
+				/* translators: %s: pasted link */
+				__( 'Không phải link bài viết hdgmvietnam.com: %s', 'hdgm-importer' ),
+				$link
+			)
+		);
+	}
+
+	/**
+	 * Import specific articles pasted as source links.
+	 *
+	 * Options: wp_cat ('' = follow configured mappings, 'auto' = auto-create
+	 * from the article's own category, int = that WP category),
+	 * extra_tags (string), post_status ('' = general setting, draft, publish),
+	 * update_existing (bool: refresh the already-imported post instead of skipping).
+	 */
+	public function import_by_links( $links, $options = array() ) {
+		$summary = array(
+			'time'     => current_time( 'mysql' ),
+			'trigger'  => 'link',
+			'imported' => array(),
+			'skipped'  => 0,
+			'errors'   => array(),
+		);
+		if ( get_transient( 'hdgm_importer_lock' ) ) {
+			$summary['errors'][] = __( 'Một lượt lấy bài khác đang chạy, bỏ qua lượt này.', 'hdgm-importer' );
+			return $summary;
+		}
+		set_transient( 'hdgm_importer_lock', 1, 10 * MINUTE_IN_SECONDS );
+		try {
+			$settings = hdgm_importer_settings();
+			$enabled  = $this->enabled_categories( $settings );
+			$links    = array_values( array_filter( array_map( 'trim', (array) $links ) ) );
+			if ( count( $links ) > 20 ) {
+				$summary['errors'][] = __( 'Mỗi lần dán tối đa 20 link, phần thừa đã bỏ qua.', 'hdgm-importer' );
+				$links = array_slice( $links, 0, 20 );
+			}
+			$seen_slugs = array();
+			foreach ( $links as $link ) {
+				$slug = self::slug_from_link( $link );
+				if ( is_wp_error( $slug ) ) {
+					$summary['errors'][] = $slug->get_error_message();
+					continue;
+				}
+				if ( isset( $seen_slugs[ $slug ] ) ) {
+					$summary['skipped']++;
+					continue;
+				}
+				$seen_slugs[ $slug ] = true;
+
+				$detail = HDGM_API::article_detail( $slug );
+				if ( is_wp_error( $detail ) ) {
+					$summary['errors'][] = sprintf( '%s: %s', $link, $detail->get_error_message() );
+					continue;
+				}
+				$existing_id = $this->existing_post_id( $detail['id'] );
+				if ( $existing_id && empty( $options['update_existing'] ) ) {
+					$summary['skipped']++;
+					$summary['errors'][] = sprintf(
+						/* translators: 1: article title, 2: existing post ID */
+						__( 'Đã lấy trước đó, bỏ qua: %1$s (bài #%2$d)', 'hdgm-importer' ),
+						$detail['title'] ?? $slug,
+						$existing_id
+					);
+					continue;
+				}
+				$item = array(
+					'id'               => $detail['id'],
+					'link'             => $detail['link'] ?? $slug,
+					'title'            => $detail['title'] ?? '',
+					'photo'            => $detail['photoUrl'] ?? '',
+					'_source_category' => sanitize_key( $detail['categoryCode'] ?? '' ),
+					'_detail'          => $detail,
+					'_existing_id'     => $existing_id,
+				);
+				$result = $this->import_article( $item, $settings, $enabled, $options );
+				if ( is_wp_error( $result ) ) {
+					$summary['errors'][] = sprintf( '%s: %s', $link, $result->get_error_message() );
+				} else {
+					$summary['imported'][] = $result;
+				}
+			}
+		} finally {
+			delete_transient( 'hdgm_importer_lock' );
+			update_option( HDGM_IMPORTER_LOG_OPTION, $summary, false );
+		}
+		return $summary;
+	}
+
+	/**
+	 * Import one article. Returns array(post_id, title) or WP_Error.
+	 */
+	private function import_article( $summary_item, $settings, $enabled, $options = array() ) {
+		$detail = $summary_item['_detail'] ?? HDGM_API::article_detail( $summary_item['link'] );
+		if ( is_wp_error( $detail ) ) {
+			return $detail;
+		}
+		$source_id  = sanitize_text_field( $detail['id'] );
+		$source_url = HDGM_API::article_url( $detail['link'] ?? $summary_item['link'] );
+		$title      = sanitize_text_field( $detail['title'] ?? $summary_item['title'] ?? '' );
+		if ( '' === $title ) {
+			return new WP_Error( 'hdgm_no_title', __( 'Bài nguồn không có tiêu đề.', 'hdgm-importer' ) );
+		}
+
+		$content = $this->clean_content( (string) ( $detail['content'] ?? '' ) );
+		$content = $this->localize_content_images( $content );
+		if ( ! empty( $settings['justify_content'] ) ) {
+			$content = $this->justify_content( $content );
+		}
+
+		// Optional AI enrichment: metadata around the article only, never a
+		// rewrite of the body. Failure is noted and import continues.
+		$ai       = array();
+		$ai_error = '';
+		if ( HDGM_AI::enabled( $settings ) || has_filter( 'hdgm_ai_enrich' ) ) {
+			$paths = array();
+			foreach ( get_categories( array( 'hide_empty' => false ) ) as $term ) {
+				$paths[ (int) $term->term_id ] = $term->name;
+			}
+			$result = HDGM_AI::enrich( $settings, $title, wp_strip_all_tags( $content ), $paths );
+			if ( is_wp_error( $result ) ) {
+				$ai_error = $result->get_error_message();
+			} else {
+				$ai = $result;
+			}
+		}
+		// Right-align signature lines the AI spotted verbatim in the body.
+		if ( ! empty( $ai['signature_lines'] ) ) {
+			$content = $this->align_signature_lines( $content, $ai['signature_lines'] );
+		}
+
+		// Featured image first so it can also sit at the top of the content.
+		$photo         = $detail['photoUrl'] ?? ( $summary_item['photo'] ?? '' );
+		$attachment_id = $photo ? $this->sideload_image( $photo, 0, $title ) : 0;
+		if ( $attachment_id && ! empty( $settings['featured_top'] ) ) {
+			$img_url = wp_get_attachment_url( $attachment_id );
+			// Skip when the body already shows this same image.
+			if ( $img_url && false === strpos( $content, basename( (string) wp_parse_url( $photo, PHP_URL_PATH ) ) ) ) {
+				$content = sprintf(
+					'<!-- wp:image {"id":%1$d,"sizeSlug":"large"} --><figure class="wp-block-image size-large"><img src="%2$s" alt="%3$s" class="wp-image-%1$d"/></figure><!-- /wp:image -->',
+					$attachment_id,
+					esc_url( $img_url ),
+					esc_attr( $title )
+				) . "\n" . $content;
+			}
+		}
+
+		// Author / translator + source credit, right-aligned at the end.
+		// The translator often lives only in authorName ("Chuyển ngữ: ...")
+		// and never appears in the body, so it must be added here.
+		$footer = array();
+		$author = sanitize_text_field( $detail['authorName'] ?? '' );
+		if ( $author && ! empty( $settings['author_line'] ) ) {
+			$bare = trim( preg_replace( '/^(chuyển ngữ|tác giả|nguồn)\s*:\s*/iu', '', $author ) );
+			$tail = mb_substr( wp_strip_all_tags( $content ), -800 );
+			if ( '' === $bare || false === mb_stripos( $tail, $bare ) ) {
+				$footer[] = '<strong>' . esc_html( $author ) . '</strong>';
+			}
+		}
+		if ( ! empty( $settings['source_credit'] ) ) {
+			$footer[] = sprintf(
+				'<em>%s <a href="%s" target="_blank" rel="noopener">%s</a></em>',
+				esc_html__( 'Nguồn:', 'hdgm-importer' ),
+				esc_url( $source_url ),
+				esc_html__( 'Hội Đồng Giám Mục Việt Nam', 'hdgm-importer' )
+			);
+		}
+		if ( $footer ) {
+			$content .= '<p style="text-align:right;">' . implode( '<br>', $footer ) . '</p>';
+		}
+
+		$author_id = (int) $settings['author_id'];
+		if ( $author_id <= 0 || ! get_userdata( $author_id ) ) {
+			$author_id = get_current_user_id() > 0 ? get_current_user_id() : 1;
+		}
+
+		$postarr = array(
+			'post_title'   => $title,
+			'post_content' => $content,
+			'post_excerpt' => ! empty( $ai['excerpt'] ) ? sanitize_textarea_field( $ai['excerpt'] ) : sanitize_textarea_field( $detail['metaDescription'] ?? '' ),
+			'post_status'  => in_array( $options['post_status'] ?? '', array( 'publish', 'draft' ), true ) ? $options['post_status'] : ( 'publish' === $settings['post_status'] ? 'publish' : 'draft' ),
+			'post_author'  => $author_id,
+			'post_name'    => sanitize_title( $detail['link'] ?? $title ),
+			'post_category' => $this->resolve_categories_with_ai( $detail, $summary_item, $enabled, $options, $ai ),
+			'tags_input'   => $this->resolve_tags( $detail, $summary_item, $settings, $enabled, array_merge( $options, array( 'ai_tags' => $ai['tags'] ?? array() ) ) ),
+		);
+
+		if ( ! empty( $settings['keep_date'] ) && ! empty( $detail['publishDate'] ) ) {
+			$date = $this->parse_source_date( $detail['publishDate'] );
+			if ( $date ) {
+				$postarr['post_date']     = $date;
+				$postarr['post_date_gmt'] = get_gmt_from_date( $date );
+			}
+		}
+
+		$existing_id = (int) ( $summary_item['_existing_id'] ?? 0 );
+		if ( $existing_id && get_post( $existing_id ) ) {
+			$postarr['ID'] = $existing_id;
+			unset( $postarr['post_name'] ); // Keep the existing slug.
+			$post_id = wp_update_post( $postarr, true );
+		} else {
+			$post_id = wp_insert_post( $postarr, true );
+		}
+		if ( is_wp_error( $post_id ) ) {
+			return $post_id;
+		}
+
+		update_post_meta( $post_id, '_hdgm_source_id', $source_id );
+		update_post_meta( $post_id, '_hdgm_source_url', $source_url );
+		if ( ! empty( $detail['authorName'] ) ) {
+			update_post_meta( $post_id, '_hdgm_author_name', sanitize_text_field( $detail['authorName'] ) );
+		}
+
+		if ( ! empty( $ai['seo_title'] ) ) {
+			update_post_meta( $post_id, '_hdgm_seo_title', $ai['seo_title'] );
+			update_post_meta( $post_id, '_yoast_wpseo_title', $ai['seo_title'] );
+			update_post_meta( $post_id, 'rank_math_title', $ai['seo_title'] );
+		}
+		if ( ! empty( $ai['meta_description'] ) ) {
+			update_post_meta( $post_id, '_hdgm_meta_description', $ai['meta_description'] );
+			update_post_meta( $post_id, '_yoast_wpseo_metadesc', $ai['meta_description'] );
+			update_post_meta( $post_id, 'rank_math_description', $ai['meta_description'] );
+		}
+		if ( ! empty( $ai['format_issues'] ) ) {
+			update_post_meta( $post_id, '_hdgm_ai_format_issues', $ai['format_issues'] );
+		}
+		if ( $ai ) {
+			update_post_meta( $post_id, '_hdgm_ai_enriched', current_time( 'mysql' ) );
+		}
+
+		if ( $attachment_id ) {
+			wp_update_post(
+				array(
+					'ID'          => $attachment_id,
+					'post_parent' => $post_id,
+				)
+			);
+			set_post_thumbnail( $post_id, $attachment_id );
+			if ( ! empty( $ai['alt_text'] ) ) {
+				update_post_meta( $attachment_id, '_wp_attachment_image_alt', $ai['alt_text'] );
+			}
+		}
+
+		global $wpdb;
+		$row = array(
+			'source_id'     => $source_id,
+			'post_id'       => $post_id,
+			'source_url'    => $source_url,
+			'category_code' => sanitize_key( $summary_item['_source_category'] ?? '' ),
+			'status'        => 'imported',
+			'imported_at'   => current_time( 'mysql' ),
+		);
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix.
+		$known = $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . hdgm_importer_table() . ' WHERE source_id = %s', $source_id ) );
+		if ( $known ) {
+			$wpdb->update( hdgm_importer_table(), $row, array( 'source_id' => $source_id ), array( '%s', '%d', '%s', '%s', '%s', '%s' ), array( '%s' ) );
+		} else {
+			$wpdb->insert( hdgm_importer_table(), $row, array( '%s', '%d', '%s', '%s', '%s', '%s' ) );
+		}
+
+		return array(
+			'post_id' => $post_id,
+			'title'   => $title,
+			'ai'      => $ai ? array(
+				'tokens'        => (int) ( $ai['_usage']['tokens'] ?? 0 ),
+				'format_issues' => $ai['format_issues'] ?? array(),
+			) : null,
+			'ai_error' => $ai_error,
+		);
+	}
+
+	private function resolve_categories_with_ai( $detail, $summary_item, $enabled, $options, $ai ) {
+		$cats = $this->resolve_categories( $detail, $summary_item, $enabled, $options );
+		if ( ! $cats && ! empty( $ai['suggested_category'] ) ) {
+			$term = get_term_by( 'name', $ai['suggested_category'], 'category' );
+			if ( $term ) {
+				$cats = array( (int) $term->term_id );
+			}
+		}
+		return $cats;
+	}
+
+	/**
+	 * Right-align paragraphs whose exact text the AI identified as a
+	 * signature/translator/source line. Only verbatim matches are touched.
+	 */
+	private function align_signature_lines( $content, $lines ) {
+		$wanted = array();
+		foreach ( $lines as $line ) {
+			$wanted[ mb_strtolower( trim( $line ) ) ] = true;
+		}
+		return preg_replace_callback(
+			'#<p(\s[^>]*)?>(.*?)</p>#is',
+			static function ( $m ) use ( $wanted ) {
+				$text = mb_strtolower( trim( wp_strip_all_tags( $m[2] ) ) );
+				if ( ! isset( $wanted[ $text ] ) || false !== stripos( $m[1] ?? '', 'text-align' ) ) {
+					return $m[0];
+				}
+				return '<p' . ( $m[1] ?? '' ) . ' style="text-align:right;">' . $m[2] . '</p>';
+			},
+			$content
+		);
+	}
+
+	/**
+	 * Justify body paragraphs/list items, leaving already-aligned
+	 * (right/center) and image-only paragraphs untouched.
+	 */
+	private function justify_content( $content ) {
+		return preg_replace_callback(
+			'#<(p|li)(\s[^>]*)?>(.*?)</\1>#is',
+			static function ( $m ) {
+				$attrs = $m[2] ?? '';
+				if ( false !== stripos( $attrs, 'text-align' ) || false !== stripos( $m[3], '<img' ) ) {
+					return $m[0];
+				}
+				return '<' . $m[1] . $attrs . ' style="text-align:justify;">' . $m[3] . '</' . $m[1] . '>';
+			},
+			$content
+		);
+	}
+
+	private function parse_source_date( $value ) {
+		try {
+			// Source dates carry no timezone; they are Vietnam local time.
+			$dt = new DateTimeImmutable( $value, new DateTimeZone( 'Asia/Ho_Chi_Minh' ) );
+			return $dt->setTimezone( wp_timezone() )->format( 'Y-m-d H:i:s' );
+		} catch ( Exception $e ) {
+			return null;
+		}
+	}
+
+	/**
+	 * Map the article's source categories (only enabled ones) to WP categories.
+	 */
+	private function resolve_categories( $detail, $summary_item, $enabled, $options = array() ) {
+		$override = $options['wp_cat'] ?? '';
+		if ( '' !== $override && 'auto' !== (string) $override && (int) $override > 0 && term_exists( (int) $override, 'category' ) ) {
+			return array( (int) $override );
+		}
+		if ( 'auto' === (string) $override ) {
+			$name = sanitize_text_field( $detail['category']['name'] ?? '' );
+			if ( '' === $name && ! empty( $detail['categories'] ) ) {
+				$last = end( $detail['categories'] );
+				$name = sanitize_text_field( $last['name'] ?? '' );
+			}
+			if ( '' !== $name ) {
+				$term = get_term_by( 'name', $name, 'category' );
+				if ( $term ) {
+					return array( (int) $term->term_id );
+				}
+				$created = wp_insert_term( $name, 'category' );
+				return is_wp_error( $created ) ? array() : array( (int) $created['term_id'] );
+			}
+			return array();
+		}
+		$codes = array();
+		if ( ! empty( $summary_item['_source_category'] ) ) {
+			$codes[] = $summary_item['_source_category'];
+		}
+		foreach ( (array) ( $detail['categories'] ?? array() ) as $cat ) {
+			if ( ! empty( $cat['code'] ) ) {
+				$codes[] = sanitize_key( $cat['code'] );
+			}
+		}
+		$wp_cats = array();
+		foreach ( array_unique( $codes ) as $code ) {
+			if ( ! isset( $enabled[ $code ] ) ) {
+				continue;
+			}
+			$target = $enabled[ $code ]['wp_cat'] ?? 'auto';
+			if ( 'auto' === (string) $target ) {
+				$name = sanitize_text_field( $enabled[ $code ]['name'] ?? $code );
+				$term = get_term_by( 'name', $name, 'category' );
+				if ( ! $term ) {
+					$created = wp_insert_term( $name, 'category' );
+					if ( ! is_wp_error( $created ) ) {
+						$wp_cats[] = (int) $created['term_id'];
+					}
+				} else {
+					$wp_cats[] = (int) $term->term_id;
+				}
+			} elseif ( (int) $target > 0 && term_exists( (int) $target, 'category' ) ) {
+				$wp_cats[] = (int) $target;
+			}
+		}
+		return array_values( array_unique( $wp_cats ) );
+	}
+
+	/**
+	 * Hashtags: source tags (optional) + fixed + per-category, minus exclusions.
+	 */
+	private function resolve_tags( $detail, $summary_item, $settings, $enabled, $options = array() ) {
+		$tags = array();
+
+		if ( ! empty( $settings['tag_from_source'] ) ) {
+			foreach ( (array) ( $detail['tags'] ?? array() ) as $tag ) {
+				if ( ! empty( $tag['name'] ) ) {
+					$tags[] = $tag['name'];
+				}
+			}
+		}
+		$tags = array_merge( $tags, $this->split_tags( $settings['fixed_tags'] ?? '' ) );
+		$tags = array_merge( $tags, $this->split_tags( $options['extra_tags'] ?? '' ) );
+		$tags = array_merge( $tags, (array) ( $options['ai_tags'] ?? array() ) );
+
+		$codes = array();
+		if ( ! empty( $summary_item['_source_category'] ) ) {
+			$codes[] = $summary_item['_source_category'];
+		}
+		foreach ( (array) ( $detail['categories'] ?? array() ) as $cat ) {
+			if ( ! empty( $cat['code'] ) ) {
+				$codes[] = sanitize_key( $cat['code'] );
+			}
+		}
+		foreach ( array_unique( $codes ) as $code ) {
+			if ( isset( $enabled[ $code ]['tags'] ) ) {
+				$tags = array_merge( $tags, $this->split_tags( $enabled[ $code ]['tags'] ) );
+			}
+		}
+
+		$excluded = array_map(
+			static function ( $t ) {
+				return mb_strtolower( trim( $t ) );
+			},
+			$this->split_tags( $settings['excluded_tags'] ?? '' )
+		);
+
+		$clean = array();
+		$seen  = array();
+		foreach ( $tags as $tag ) {
+			$tag = sanitize_text_field( trim( (string) $tag ) );
+			if ( '' === $tag || mb_strlen( $tag ) > 60 ) {
+				continue;
+			}
+			$key = mb_strtolower( $tag );
+			if ( isset( $seen[ $key ] ) || in_array( $key, $excluded, true ) ) {
+				continue;
+			}
+			$seen[ $key ] = true;
+			$clean[]      = $tag;
+		}
+
+		$max = (int) ( $settings['max_tags'] ?? 0 );
+		if ( $max > 0 ) {
+			$clean = array_slice( $clean, 0, $max );
+		}
+		return $clean;
+	}
+
+	public function split_tags( $value ) {
+		if ( is_array( $value ) ) {
+			return $value;
+		}
+		$parts = preg_split( '/[,;\n]+/u', (string) $value );
+		return array_values( array_filter( array_map( 'trim', $parts ) ) );
+	}
+
+	/**
+	 * Strip editor junk from source HTML, then whitelist-sanitize.
+	 */
+	private function clean_content( $html ) {
+		// Preserve YouTube/Vimeo embeds: wp_kses_post() strips iframes, so
+		// convert known embeds to a bare URL paragraph for WordPress oEmbed.
+		// Any other iframe is still stripped by the whitelist below.
+		$html = preg_replace_callback(
+			'#<iframe[^>]+src=["\']https?://(?:www\.)?(?:youtube\.com|youtube-nocookie\.com)/embed/([A-Za-z0-9_-]{6,})[^"\']*["\'][^>]*>.*?</iframe>#is',
+			static function ( $m ) {
+				return '<p>https://www.youtube.com/watch?v=' . $m[1] . '</p>';
+			},
+			$html
+		);
+		$html = preg_replace_callback(
+			'#<iframe[^>]+src=["\']https?://player\.vimeo\.com/video/(\d+)[^"\']*["\'][^>]*>.*?</iframe>#is',
+			static function ( $m ) {
+				return '<p>https://vimeo.com/' . $m[1] . '</p>';
+			},
+			$html
+		);
+		// Strip inline styles (fonts/sizes from the source editor) but keep
+		// text-align: signature/author paragraphs are right-aligned at source.
+		$html = preg_replace_callback(
+			'/\sstyle="([^"]*)"/i',
+			static function ( $m ) {
+				return preg_match( '/text-align\s*:\s*(left|right|center|justify)/i', $m[1], $a )
+					? ' style="text-align:' . strtolower( $a[1] ) . ';"'
+					: '';
+			},
+			$html
+		);
+		$html = preg_replace_callback(
+			"/\sstyle='([^']*)'/i",
+			static function ( $m ) {
+				return preg_match( '/text-align\s*:\s*(left|right|center|justify)/i', $m[1], $a )
+					? ' style="text-align:' . strtolower( $a[1] ) . ';"'
+					: '';
+			},
+			$html
+		);
+		$html = preg_replace( '/\sdata-mce-[a-z\-]+="[^"]*"/i', '', $html );
+		$html = preg_replace( '/\ssrcset="[^"]*"/i', '', $html );
+		// Make relative links/images absolute against the source site.
+		$html = preg_replace( '#(href|src)="/(?!/)#i', '$1="' . HDGM_API::SITE_URL . '/', $html );
+		return wp_kses_post( $html );
+	}
+
+	/**
+	 * Download every content image into the media library and rewrite URLs.
+	 */
+	private function localize_content_images( $content ) {
+		if ( ! preg_match_all( '/<img[^>]+src=["\']([^"\']+)["\']/i', $content, $matches ) ) {
+			return $content;
+		}
+		foreach ( array_unique( $matches[1] ) as $src ) {
+			$src = html_entity_decode( $src, ENT_QUOTES );
+			if ( ! preg_match( '#^https?://#i', $src ) ) {
+				continue;
+			}
+			$attachment_id = $this->sideload_image( $src, 0, '' );
+			if ( $attachment_id ) {
+				$local = wp_get_attachment_url( $attachment_id );
+				if ( $local ) {
+					$content = str_replace( $src, $local, $content );
+				}
+			}
+		}
+		return $content;
+	}
+
+	/**
+	 * Sideload an image, reusing a previous download of the same source URL.
+	 *
+	 * @return int Attachment ID or 0 on failure.
+	 */
+	private function sideload_image( $url, $post_id, $title ) {
+		$url = esc_url_raw( $url );
+		if ( ! $url || ! preg_match( '#^https?://#i', $url ) ) {
+			return 0;
+		}
+		$existing = get_posts(
+			array(
+				'post_type'      => 'attachment',
+				'post_status'    => 'inherit',
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+				'meta_key'       => '_hdgm_source_image_url',
+				'meta_value'     => $url,
+			)
+		);
+		if ( ! empty( $existing ) ) {
+			return (int) $existing[0];
+		}
+
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+		require_once ABSPATH . 'wp-admin/includes/media.php';
+		require_once ABSPATH . 'wp-admin/includes/image.php';
+
+		$tmp = download_url( $url, 30 );
+		if ( is_wp_error( $tmp ) ) {
+			return 0;
+		}
+		$filename = sanitize_file_name( basename( (string) wp_parse_url( $url, PHP_URL_PATH ) ) );
+		if ( '' === $filename || false === strpos( $filename, '.' ) ) {
+			$filename = 'hdgm-' . md5( $url ) . '.jpg';
+		}
+		$file = array(
+			'name'     => $filename,
+			'tmp_name' => $tmp,
+		);
+		$attachment_id = media_handle_sideload( $file, $post_id, $title );
+		if ( is_wp_error( $attachment_id ) ) {
+			@unlink( $tmp ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			return 0;
+		}
+		// Only keep real images.
+		if ( ! wp_attachment_is_image( $attachment_id ) ) {
+			wp_delete_attachment( $attachment_id, true );
+			return 0;
+		}
+		update_post_meta( $attachment_id, '_hdgm_source_image_url', $url );
+		return (int) $attachment_id;
+	}
+}

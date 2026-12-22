@@ -1,0 +1,77 @@
+=== HDGM Importer ===
+Contributors: tientaisv
+Tags: import, rss, cron, hdgm, catholic
+Requires at least: 6.0
+Tested up to: 7.2
+Requires PHP: 7.4
+Stable tag: 0.5.0
+License: GPLv2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
+
+Tự động lấy bài viết từ hdgmvietnam.com theo danh mục đã chọn.
+
+== Description ==
+
+HDGM Importer load cây danh mục của Hội Đồng Giám Mục Việt Nam (hdgmvietnam.com),
+cho phép bật từng danh mục muốn lấy và map vào category WordPress đích.
+
+Tính năng:
+
+* Chọn đăng thẳng (public) hoặc để nháp chờ duyệt.
+* Số bài mới tối đa trong một lượt lấy, chia đều giữa các danh mục đã bật.
+* Cron tự động: 15 phút, 30 phút, 1 giờ, 3 giờ, 6 giờ, 12 giờ hoặc hằng ngày.
+* Chống lấy trùng bằng mã định danh cố định của bài gốc; bài đã xóa vẫn không lấy lại.
+* Ảnh bìa và ảnh trong nội dung tải về thư viện media, không hotlink.
+* Hashtag cấu hình được: lấy từ bài gốc, hashtag cố định, hashtag riêng theo danh mục,
+  danh sách loại trừ và giới hạn số hashtag mỗi bài.
+* Ghi nguồn + link bài gốc ở cuối bài (bật/tắt được).
+* Nhật ký lượt chạy và danh sách bài đã nhập ngay trong trang cài đặt.
+* AI hỗ trợ (Gemini, tùy chọn): tóm tắt, hashtag, SEO, alt ảnh, gợi ý
+  category, nhận diện chữ ký/chuyển ngữ và báo lỗi định dạng — không viết
+  lại nội dung gốc, lỗi AI không chặn lấy bài.
+* Canh đều hai lề nội dung, hình đại diện chèn đầu bài, tác giả/người
+  chuyển ngữ + nguồn canh phải cuối bài (đều bật/tắt được trong cài đặt).
+* Lấy bài theo link nguồn: dán link bài viết hdgmvietnam.com (nhiều link một lần),
+  chọn category đích, hashtag bổ sung, trạng thái bài; bài đã lấy có thể cập nhật lại.
+
+Lưu ý: nội dung thuộc về Hội Đồng Giám Mục Việt Nam. Hãy ghi nguồn rõ ràng và
+đảm bảo việc đăng lại phù hợp với quy định của bên sở hữu nội dung.
+
+== Installation ==
+
+1. Tải thư mục `hdgm-importer` lên `/wp-content/plugins/` hoặc cài qua file zip.
+2. Kích hoạt plugin trong menu Plugins.
+3. Vào menu HDGM Importer, bật danh mục muốn lấy, map category đích, lưu cài đặt.
+4. Bấm "Chạy lấy bài ngay" để test, sau đó bật cron nếu muốn chạy tự động.
+
+== Changelog ==
+
+= 0.5.0 =
+* Tích hợp AI Gemini theo giai đoạn: (1) tóm tắt làm excerpt, gợi ý hashtag,
+  tiêu đề SEO + meta description (Yoast/RankMath), alt text hình đại diện,
+  gợi ý category khi chưa map; (2) nhận diện dòng chữ ký/chuyển ngữ trong
+  thân bài để canh phải, báo lỗi định dạng trong nhật ký.
+* AI không viết lại nội dung gốc; mỗi tính năng bật/tắt riêng; lỗi AI hoặc
+  chưa có key thì bài vẫn nhập bình thường. Có nút kiểm tra key.
+
+= 0.4.0 =
+* Canh đều hai lề trái phải cho nội dung (giữ nguyên đoạn canh phải/giữa gốc).
+* Chèn hình đại diện lên đầu nội dung.
+* Ghi tác giả / người chuyển ngữ (kể cả dòng "Chuyển ngữ: ..." chỉ có ở
+  thông tin bài, không nằm trong nội dung) và nguồn ở cuối bài, canh phải.
+* Giữ căn lề gốc của đoạn chữ ký cuối bài thay vì bị xóa cùng style.
+
+= 0.3.0 =
+* Thêm chức năng lấy bài theo link nguồn: dán một hoặc nhiều link bài viết,
+  chọn category đích (theo map / tự tạo / chọn cụ thể), hashtag bổ sung,
+  trạng thái nháp hoặc đăng thẳng, tùy chọn cập nhật bài đã lấy thay vì bỏ qua.
+
+= 0.2.1 =
+* Giữ video YouTube/Vimeo nhúng trong bài: chuyển iframe thành link oEmbed
+  để WordPress tự nhúng lại, thay vì bị bộ lọc HTML loại bỏ lặng lẽ.
+* Đổi màn hình danh mục: không còn liệt kê 84 dòng checkbox. Bấm "Thêm danh mục"
+  để tạo từng dòng map: chọn danh mục HDGM muốn lấy → category WordPress đích,
+  cả hai ô đều gõ để tìm, hiển thị đường dẫn cha › con để phân biệt trùng tên.
+
+= 0.1.0 =
+* Bản pilot đầu tiên.

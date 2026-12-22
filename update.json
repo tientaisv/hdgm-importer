@@ -1,0 +1,9 @@
+{
+  "version": "0.5.0",
+  "download_url": "https://github.com/tientaisv/hdgm-importer/releases/download/v0.5.0/hdgm-importer-0.5.0.zip",
+  "homepage": "https://github.com/tientaisv/hdgm-importer",
+  "changelog": "AI Gemini (tóm tắt, hashtag, SEO, alt ảnh, gợi ý category, nhận diện chữ ký + báo lỗi định dạng) và cập nhật OTA qua mục Cập nhật của WordPress.",
+  "requires": "6.0",
+  "tested": "7.2",
+  "requires_php": "7.4"
+}
