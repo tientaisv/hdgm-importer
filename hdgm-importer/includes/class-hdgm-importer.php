@@ -528,6 +528,11 @@ class HDGM_Importer {
 		if ( function_exists( 'rocket_clean_home' ) ) {
 			rocket_clean_home();
 		}
+		// Static front page (e.g. page ID 1061 on giaophanbaria.org).
+		$front_page_id = (int) get_option( 'page_on_front' );
+		if ( $front_page_id && function_exists( 'rocket_clean_post' ) ) {
+			rocket_clean_post( $front_page_id );
+		}
 		if ( function_exists( 'rocket_clean_files' ) ) {
 			$urls = array();
 			foreach ( wp_get_post_categories( $post_id ) as $term_id ) {
