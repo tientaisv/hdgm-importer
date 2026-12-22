@@ -27,6 +27,20 @@ class HDGM_Importer_Admin {
 		add_action( 'admin_post_hdgm_importer_allow_reimport', array( $this, 'handle_allow_reimport' ) );
 		add_action( 'admin_post_hdgm_importer_test_ai', array( $this, 'handle_test_ai' ) );
 		add_action( 'admin_post_hdgm_importer_check_update', array( $this, 'handle_check_update' ) );
+		add_filter( 'plugin_action_links_' . plugin_basename( HDGM_IMPORTER_FILE ), array( $this, 'action_links' ) );
+	}
+
+	public function action_links( $links ) {
+		$check_url = wp_nonce_url(
+			admin_url( 'admin-post.php?action=hdgm_importer_check_update' ),
+			'hdgm_importer_check_update'
+		);
+		array_unshift(
+			$links,
+			'<a href="' . esc_url( admin_url( 'admin.php?page=hdgm-importer' ) ) . '">' . esc_html__( 'Cài đặt', 'hdgm-importer' ) . '</a>',
+			'<a href="' . esc_url( $check_url ) . '">' . esc_html__( 'Kiểm tra cập nhật', 'hdgm-importer' ) . '</a>'
+		);
+		return $links;
 	}
 
 	public function menu() {
