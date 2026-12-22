@@ -1,8 +1,8 @@
 {
-  "version": "0.7.0",
-  "download_url": "https://raw.githubusercontent.com/tientaisv/hdgm-importer/main/releases/hdgm-importer-0.7.0.zip",
+  "version": "0.7.1",
+  "download_url": "https://raw.githubusercontent.com/tientaisv/hdgm-importer/main/releases/hdgm-importer-0.7.1.zip",
   "homepage": "https://github.com/tientaisv/hdgm-importer",
-  "changelog": "Thêm nguồn Vatican News tiếng Việt: 6 chuyên mục map như HDGM, dán link vaticannews.va lấy được.",
+  "changelog": "Widget Dashboard lấy bài nhanh theo link HDGM/Vatican News.",
   "requires": "6.0",
   "tested": "7.2",
   "requires_php": "7.4"

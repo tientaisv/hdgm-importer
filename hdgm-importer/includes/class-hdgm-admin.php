@@ -27,6 +27,8 @@ class HDGM_Importer_Admin {
 		add_action( 'admin_post_hdgm_importer_allow_reimport', array( $this, 'handle_allow_reimport' ) );
 		add_action( 'admin_post_hdgm_importer_test_ai', array( $this, 'handle_test_ai' ) );
 		add_action( 'admin_post_hdgm_importer_check_update', array( $this, 'handle_check_update' ) );
+		add_action( 'admin_post_hdgm_importer_quick_link', array( $this, 'handle_quick_link' ) );
+		add_action( 'wp_dashboard_setup', array( $this, 'dashboard_widget' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( HDGM_IMPORTER_FILE ), array( $this, 'action_links' ) );
 	}
 
@@ -144,6 +146,68 @@ class HDGM_Importer_Admin {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			wp_die( esc_html__( 'Bạn không có quyền thực hiện thao tác này.', 'hdgm-importer' ) );
 		}
+	}
+
+
+	/** Dashboard widget: paste article links and import without opening settings. */
+	public function dashboard_widget() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		wp_add_dashboard_widget(
+			'hdgm_importer_quick_link',
+			__( 'HDGM Importer — Lấy bài theo link', 'hdgm-importer' ),
+			array( $this, 'render_dashboard_widget' )
+		);
+	}
+
+	public function render_dashboard_widget() {
+		$settings = hdgm_importer_settings();
+		$result   = get_transient( 'hdgm_quick_result_' . get_current_user_id() );
+		if ( is_array( $result ) ) {
+			delete_transient( 'hdgm_quick_result_' . get_current_user_id() );
+			foreach ( (array) $result['imported'] as $item ) {
+				echo '<p style="color:#1a7f37">✓ ' . esc_html__( 'Đã lấy:', 'hdgm-importer' ) . ' <a href="' . esc_url( $item['edit_link'] ?? '#' ) . '">' . esc_html( $item['title'] ) . '</a></p>';
+			}
+			foreach ( (array) $result['errors'] as $error ) {
+				echo '<p style="color:#b32d2e">✗ ' . esc_html( $error ) . '</p>';
+			}
+		}
+		?>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+			<input type="hidden" name="action" value="hdgm_importer_quick_link">
+			<?php wp_nonce_field( 'hdgm_importer_quick_link' ); ?>
+			<p>
+				<textarea name="hdgm_quick_links" rows="3" class="widefat" placeholder="<?php esc_attr_e( 'Dán link bài hdgmvietnam.com hoặc vaticannews.va, mỗi dòng một link', 'hdgm-importer' ); ?>"></textarea>
+			</p>
+			<p>
+				<select name="hdgm_quick_status">
+					<option value=""><?php echo esc_html( sprintf( __( 'Theo cài đặt chung (%s)', 'hdgm-importer' ), 'publish' === $settings['post_status'] ? __( 'đăng thẳng', 'hdgm-importer' ) : __( 'nháp', 'hdgm-importer' ) ) ); ?></option>
+					<option value="publish"><?php esc_html_e( 'Đăng thẳng', 'hdgm-importer' ); ?></option>
+					<option value="draft"><?php esc_html_e( 'Lưu nháp', 'hdgm-importer' ); ?></option>
+				</select>
+				<button type="submit" class="button button-primary"><?php esc_html_e( 'Lấy bài ngay', 'hdgm-importer' ); ?></button>
+				<a href="<?php echo esc_url( admin_url( 'admin.php?page=hdgm-importer#tab-link' ) ); ?>"><?php esc_html_e( 'Tùy chọn thêm', 'hdgm-importer' ); ?></a>
+			</p>
+		</form>
+		<?php
+	}
+
+	public function handle_quick_link() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Bạn không có quyền thực hiện thao tác này.', 'hdgm-importer' ) );
+		}
+		check_admin_referer( 'hdgm_importer_quick_link' );
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- links are validated per line in import_by_links().
+		$links  = preg_split( '/\r\n|\r|\n/', (string) wp_unslash( $_POST['hdgm_quick_links'] ?? '' ) );
+		$status = sanitize_key( wp_unslash( $_POST['hdgm_quick_status'] ?? '' ) );
+		$result = HDGM_Importer::instance()->import_by_links(
+			array_filter( array_map( 'trim', (array) $links ) ),
+			array( 'post_status' => in_array( $status, array( 'publish', 'draft' ), true ) ? $status : '' )
+		);
+		set_transient( 'hdgm_quick_result_' . get_current_user_id(), $result, 5 * MINUTE_IN_SECONDS );
+		wp_safe_redirect( admin_url( 'index.php#hdgm_importer_quick_link' ) );
+		exit;
 	}
 
 	public function handle_run() {
