@@ -203,6 +203,9 @@ class HDGM_Importer {
 	 */
 	public static function slug_from_link( $link ) {
 		$link = trim( (string) $link );
+		if ( preg_match( '~^https?://(?:www\.)?vaticannews\.va/vi/[^\s]+\.html~i', $link ) ) {
+			return $link;
+		}
 		if ( preg_match( '~^https?://(?:www\.)?hdgmvietnam\.com/chi-tiet/([^/?#\s]+)~i', $link, $m ) ) {
 			// Keep the slug byte-for-byte (source slugs contain double hyphens
 			// that sanitize_title() would collapse and break the API lookup).
@@ -216,7 +219,7 @@ class HDGM_Importer {
 			'hdgm_bad_link',
 			sprintf(
 				/* translators: %s: pasted link */
-				__( 'Không phải link bài viết hdgmvietnam.com: %s', 'hdgm-importer' ),
+				__( 'Không phải link bài viết hdgmvietnam.com hoặc vaticannews.va: %s', 'hdgm-importer' ),
 				$link
 			)
 		);
@@ -386,7 +389,7 @@ class HDGM_Importer {
 				'<em>%s <a href="%s" target="_blank" rel="noopener">%s</a></em>',
 				esc_html__( 'Nguồn:', 'hdgm-importer' ),
 				esc_url( $source_url ),
-				esc_html__( 'Hội Đồng Giám Mục Việt Nam', 'hdgm-importer' )
+				false !== strpos( $source_url, 'vaticannews.va' ) ? esc_html__( 'Vatican News', 'hdgm-importer' ) : esc_html__( 'Hội Đồng Giám Mục Việt Nam', 'hdgm-importer' )
 			);
 		}
 		if ( $footer ) {
@@ -404,7 +407,7 @@ class HDGM_Importer {
 			'post_excerpt' => ! empty( $ai['excerpt'] ) ? sanitize_textarea_field( $ai['excerpt'] ) : sanitize_textarea_field( $detail['metaDescription'] ?? '' ),
 			'post_status'  => in_array( $options['post_status'] ?? '', array( 'publish', 'draft' ), true ) ? $options['post_status'] : ( 'publish' === $settings['post_status'] ? 'publish' : 'draft' ),
 			'post_author'  => $author_id,
-			'post_name'    => sanitize_title( $detail['link'] ?? $title ),
+			'post_name'    => sanitize_title( $detail['slug'] ?? $detail['link'] ?? $title ),
 			'post_category' => $this->resolve_categories_with_ai( $detail, $summary_item, $enabled, $options, $ai ),
 			'tags_input'   => $this->resolve_tags( $detail, $summary_item, $settings, $enabled, array_merge( $options, array( 'ai_tags' => $ai['tags'] ?? array() ) ) ),
 		);
@@ -789,6 +792,7 @@ class HDGM_Importer {
 		$html = preg_replace( '/\sdata-mce-[a-z\-]+="[^"]*"/i', '', $html );
 		$html = preg_replace( '/\ssrcset="[^"]*"/i', '', $html );
 		// Make relative links/images absolute against the source site.
+		$html = preg_replace( '#(href|src)="/content/#i', '$1="https://www.vaticannews.va/content/', $html );
 		$html = preg_replace( '#(href|src)="/(?!/)#i', '$1="' . HDGM_API::SITE_URL . '/', $html );
 		return wp_kses_post( $html );
 	}

@@ -4,7 +4,7 @@ Tags: import, rss, cron, hdgm, catholic
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.6.3
+Stable tag: 0.7.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -45,6 +45,11 @@ Lưu ý: nội dung thuộc về Hội Đồng Giám Mục Việt Nam. Hãy ghi 
 4. Bấm "Chạy lấy bài ngay" để test, sau đó bật cron nếu muốn chạy tự động.
 
 == Changelog ==
+
+= 0.7.0 =
+* Thêm nguồn Vatican News tiếng Việt: 6 chuyên mục (Đức Giáo Hoàng, Giáo Hội,
+  Thế giới, Vatican, Lời Chúa hằng ngày, Kinh nguyện) hiện trong danh sách
+  map danh mục như nguồn HDGM; dán link bài vaticannews.va cũng lấy được.
 
 = 0.6.3 =
 * Xóa cache cả trang chủ tĩnh (page_on_front) khi đăng bài mới.
