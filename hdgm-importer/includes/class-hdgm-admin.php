@@ -75,6 +75,7 @@ class HDGM_Importer_Admin {
 		$out['author_id']     = absint( $input['author_id'] ?? 0 );
 		$out['keep_date']     = empty( $input['keep_date'] ) ? 0 : 1;
 		$out['intro_line']    = empty( $input['intro_line'] ) ? 0 : 1;
+		$out['purge_cache']   = empty( $input['purge_cache'] ) ? 0 : 1;
 		$out['source_credit'] = empty( $input['source_credit'] ) ? 0 : 1;
 		$out['justify_content'] = empty( $input['justify_content'] ) ? 0 : 1;
 		$out['featured_top']    = empty( $input['featured_top'] ) ? 0 : 1;
@@ -382,6 +383,7 @@ class HDGM_Importer_Admin {
 							<label><input type="checkbox" name="<?php echo esc_attr( HDGM_IMPORTER_OPTION ); ?>[keep_date]" value="1" <?php checked( $settings['keep_date'], 1 ); ?>> <?php esc_html_e( 'Giữ ngày đăng gốc của bài (tắt = dùng ngày giờ lúc lấy/đăng bài trên site này)', 'hdgm-importer' ); ?></label><br>
 							<label><input type="checkbox" name="<?php echo esc_attr( HDGM_IMPORTER_OPTION ); ?>[source_credit]" value="1" <?php checked( $settings['source_credit'], 1 ); ?>> <?php esc_html_e( 'Ghi nguồn + link bài gốc ở cuối bài', 'hdgm-importer' ); ?></label><br>
 						<label><input type="checkbox" name="<?php echo esc_attr( HDGM_IMPORTER_OPTION ); ?>[intro_line]" value="1" <?php checked( $settings['intro_line'], 1 ); ?>> <?php esc_html_e( 'Lấy đoạn giới thiệu in nghiêng ở đầu bài', 'hdgm-importer' ); ?></label><br>
+						<label><input type="checkbox" name="<?php echo esc_attr( HDGM_IMPORTER_OPTION ); ?>[purge_cache]" value="1" <?php checked( $settings['purge_cache'], 1 ); ?>> <?php esc_html_e( 'Xóa cache trang chủ + bài viết sau khi đăng (WP Rocket / Redis)', 'hdgm-importer' ); ?></label><br>
 						<label><input type="checkbox" name="<?php echo esc_attr( HDGM_IMPORTER_OPTION ); ?>[justify_content]" value="1" <?php checked( $settings['justify_content'], 1 ); ?>> <?php esc_html_e( 'Canh đều hai lề trái phải cho nội dung', 'hdgm-importer' ); ?></label><br>
 						<label><input type="checkbox" name="<?php echo esc_attr( HDGM_IMPORTER_OPTION ); ?>[featured_top]" value="1" <?php checked( $settings['featured_top'], 1 ); ?>> <?php esc_html_e( 'Chèn hình đại diện lên đầu nội dung', 'hdgm-importer' ); ?></label><br>
 						<label><input type="checkbox" name="<?php echo esc_attr( HDGM_IMPORTER_OPTION ); ?>[author_line]" value="1" <?php checked( $settings['author_line'], 1 ); ?>> <?php esc_html_e( 'Ghi tác giả / người chuyển ngữ ở cuối bài (canh phải)', 'hdgm-importer' ); ?></label>

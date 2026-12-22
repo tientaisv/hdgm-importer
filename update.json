@@ -1,8 +1,8 @@
 {
-  "version": "0.6.1",
-  "download_url": "https://raw.githubusercontent.com/tientaisv/hdgm-importer/main/releases/hdgm-importer-0.6.1.zip",
+  "version": "0.6.2",
+  "download_url": "https://raw.githubusercontent.com/tientaisv/hdgm-importer/main/releases/hdgm-importer-0.6.2.zip",
   "homepage": "https://github.com/tientaisv/hdgm-importer",
-  "changelog": "Đăng bài sau khi gắn hình đại diện xong để trang chủ không thiếu thumbnail.",
+  "changelog": "Tự xóa cache WP Rocket + Redis sau khi đăng bài, trang chủ hiện bài mới kèm thumbnail ngay.",
   "requires": "6.0",
   "tested": "7.2",
   "requires_php": "7.4"

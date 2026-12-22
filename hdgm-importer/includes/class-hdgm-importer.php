@@ -482,6 +482,10 @@ class HDGM_Importer {
 			);
 		}
 
+		if ( 'publish' === $final_status && ! empty( $settings['purge_cache'] ) ) {
+			$this->purge_caches( $post_id );
+		}
+
 		global $wpdb;
 		$row = array(
 			'source_id'     => $source_id,
@@ -508,6 +512,45 @@ class HDGM_Importer {
 			) : null,
 			'ai_error' => $ai_error,
 		);
+	}
+
+	/**
+	 * Purge page/object caches after publishing so homepage blocks show the
+	 * new post (with thumbnail) immediately instead of a stale snapshot.
+	 * WP Rocket and Redis object cache are used when present; harmless no-op
+	 * on sites without them.
+	 */
+	private function purge_caches( $post_id ) {
+		// WP Rocket: the post itself, the homepage and its category archives.
+		if ( function_exists( 'rocket_clean_post' ) ) {
+			rocket_clean_post( $post_id );
+		}
+		if ( function_exists( 'rocket_clean_home' ) ) {
+			rocket_clean_home();
+		}
+		if ( function_exists( 'rocket_clean_files' ) ) {
+			$urls = array();
+			foreach ( wp_get_post_categories( $post_id ) as $term_id ) {
+				$link = get_category_link( $term_id );
+				if ( $link && ! is_wp_error( $link ) ) {
+					$urls[] = $link;
+				}
+			}
+			if ( $urls ) {
+				rocket_clean_files( $urls );
+			}
+		}
+		// Redis / object cache: drop the post and term caches WordPress keeps.
+		clean_post_cache( $post_id );
+		if ( function_exists( 'wp_cache_flush_group' ) ) {
+			wp_cache_flush_group( 'posts' );
+			wp_cache_flush_group( 'terms' );
+		}
+		/**
+		 * Action: fired after an imported post is published, for sites with
+		 * other cache layers to hook their own purge.
+		 */
+		do_action( 'hdgm_importer_published', $post_id );
 	}
 
 	private function resolve_categories_with_ai( $detail, $summary_item, $enabled, $options, $ai ) {

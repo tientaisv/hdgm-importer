@@ -4,7 +4,7 @@ Tags: import, rss, cron, hdgm, catholic
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.6.1
+Stable tag: 0.6.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -45,6 +45,11 @@ Lưu ý: nội dung thuộc về Hội Đồng Giám Mục Việt Nam. Hãy ghi 
 4. Bấm "Chạy lấy bài ngay" để test, sau đó bật cron nếu muốn chạy tự động.
 
 == Changelog ==
+
+= 0.6.2 =
+* Sau khi đăng bài tự xóa cache WP Rocket (bài viết, trang chủ, chuyên mục)
+  và cache Redis/object cache liên quan, để trang chủ hiện bài mới kèm
+  thumbnail ngay. Bật/tắt được trong cài đặt.
 
 = 0.6.1 =
 * Đăng bài sau khi đã gắn hình đại diện xong, tránh trang chủ/cache
