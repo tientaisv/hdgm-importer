@@ -58,7 +58,7 @@ class HDGM_Updater {
 		if ( ! is_array( $data ) || empty( $data['version'] ) || empty( $data['download_url'] ) ) {
 			return null;
 		}
-		set_transient( self::CACHE_KEY, $data, 6 * HOUR_IN_SECONDS );
+		set_transient( self::CACHE_KEY, $data, 30 * MINUTE_IN_SECONDS );
 		return $data;
 	}
 

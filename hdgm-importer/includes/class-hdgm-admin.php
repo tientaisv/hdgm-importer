@@ -26,6 +26,7 @@ class HDGM_Importer_Admin {
 		add_action( 'admin_post_hdgm_importer_refresh_cats', array( $this, 'handle_refresh_cats' ) );
 		add_action( 'admin_post_hdgm_importer_allow_reimport', array( $this, 'handle_allow_reimport' ) );
 		add_action( 'admin_post_hdgm_importer_test_ai', array( $this, 'handle_test_ai' ) );
+		add_action( 'admin_post_hdgm_importer_check_update', array( $this, 'handle_check_update' ) );
 	}
 
 	public function menu() {
@@ -163,6 +164,26 @@ class HDGM_Importer_Admin {
 		check_admin_referer( 'hdgm_importer_test_ai' );
 		$result = HDGM_AI::test_key( hdgm_importer_settings() );
 		$notice = is_wp_error( $result ) ? $result->get_error_message() : __( 'Key Gemini hoạt động tốt.', 'hdgm-importer' );
+		set_transient( 'hdgm_ai_test_notice_' . get_current_user_id(), $notice, MINUTE_IN_SECONDS );
+		wp_safe_redirect( admin_url( 'admin.php?page=hdgm-importer&hdgm_ai_test=1' ) );
+		exit;
+	}
+
+	public function handle_check_update() {
+		$this->guard();
+		check_admin_referer( 'hdgm_importer_check_update' );
+		delete_transient( HDGM_Updater::CACHE_KEY );
+		$manifest = HDGM_Updater::manifest( true );
+		delete_site_transient( 'update_plugins' );
+		wp_update_plugins();
+		$notice = $manifest
+			? sprintf(
+				/* translators: 1: latest version, 2: installed version */
+				__( 'Bản mới nhất trên máy chủ cập nhật: %1$s (đang dùng %2$s). Nếu có bản mới, vào Bảng tin > Cập nhật để cập nhật.', 'hdgm-importer' ),
+				$manifest['version'],
+				HDGM_IMPORTER_VERSION
+			)
+			: __( 'Không đọc được máy chủ cập nhật, thử lại sau.', 'hdgm-importer' );
 		set_transient( 'hdgm_ai_test_notice_' . get_current_user_id(), $notice, MINUTE_IN_SECONDS );
 		wp_safe_redirect( admin_url( 'admin.php?page=hdgm-importer&hdgm_ai_test=1' ) );
 		exit;
@@ -488,6 +509,11 @@ class HDGM_Importer_Admin {
 				<input type="hidden" name="action" value="hdgm_importer_test_ai">
 				<?php wp_nonce_field( 'hdgm_importer_test_ai' ); ?>
 				<?php submit_button( __( 'Kiểm tra key Gemini', 'hdgm-importer' ), 'secondary', 'submit', false ); ?>
+			</form>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:1em 0;">
+				<input type="hidden" name="action" value="hdgm_importer_check_update">
+				<?php wp_nonce_field( 'hdgm_importer_check_update' ); ?>
+				<?php submit_button( __( 'Kiểm tra cập nhật ngay', 'hdgm-importer' ), 'secondary', 'submit', false ); ?>
 			</form>
 
 <hr>

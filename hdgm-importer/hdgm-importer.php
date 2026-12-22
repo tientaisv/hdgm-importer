@@ -3,7 +3,7 @@
  * Plugin Name:       HDGM Importer
  * Plugin URI:        https://hdgmvietnam.com
  * Description:       Tự động lấy bài viết từ hdgmvietnam.com theo danh mục đã chọn và map vào category WordPress, chống lấy trùng, tải ảnh về thư viện media, cấu hình hashtag, số bài mỗi lượt và cron.
- * Version:           0.5.1
+ * Version:           0.5.2
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Nguyễn Tài
@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HDGM_IMPORTER_VERSION', '0.5.1' );
+define( 'HDGM_IMPORTER_VERSION', '0.5.2' );
 define( 'HDGM_IMPORTER_FILE', __FILE__ );
 define( 'HDGM_IMPORTER_DIR', plugin_dir_path( __FILE__ ) );
 define( 'HDGM_IMPORTER_OPTION', 'hdgm_importer_settings' );

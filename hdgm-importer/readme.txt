@@ -4,7 +4,7 @@ Tags: import, rss, cron, hdgm, catholic
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.5.1
+Stable tag: 0.5.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -45,6 +45,10 @@ Lưu ý: nội dung thuộc về Hội Đồng Giám Mục Việt Nam. Hãy ghi 
 4. Bấm "Chạy lấy bài ngay" để test, sau đó bật cron nếu muốn chạy tự động.
 
 == Changelog ==
+
+= 0.5.2 =
+* Nút "Kiểm tra cập nhật ngay" trong trang cài đặt; rút ngắn thời gian
+  nhớ đệm kiểm tra bản mới xuống 30 phút.
 
 = 0.5.1 =
 * Lấy đoạn giới thiệu in nghiêng ở đầu bài (sapo) vào nội dung.

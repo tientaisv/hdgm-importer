@@ -1,8 +1,8 @@
 {
-  "version": "0.5.1",
-  "download_url": "https://raw.githubusercontent.com/tientaisv/hdgm-importer/main/releases/hdgm-importer-0.5.1.zip",
+  "version": "0.5.2",
+  "download_url": "https://raw.githubusercontent.com/tientaisv/hdgm-importer/main/releases/hdgm-importer-0.5.2.zip",
   "homepage": "https://github.com/tientaisv/hdgm-importer",
-  "changelog": "Lấy đoạn giới thiệu in nghiêng ở đầu bài; ngày xuất bản theo thời điểm lấy/đăng bài trên site của bạn.",
+  "changelog": "Đoạn giới thiệu in nghiêng đầu bài, ngày xuất bản theo site của bạn, nút kiểm tra cập nhật ngay.",
   "requires": "6.0",
   "tested": "7.2",
   "requires_php": "7.4"
