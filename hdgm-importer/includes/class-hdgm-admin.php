@@ -28,6 +28,7 @@ class HDGM_Importer_Admin {
 		add_action( 'admin_post_hdgm_importer_test_ai', array( $this, 'handle_test_ai' ) );
 		add_action( 'admin_post_hdgm_importer_check_update', array( $this, 'handle_check_update' ) );
 		add_action( 'admin_post_hdgm_importer_quick_link', array( $this, 'handle_quick_link' ) );
+		add_action( 'admin_post_hdgm_importer_clean_newsletter', array( $this, 'handle_clean_newsletter' ) );
 		add_action( 'wp_dashboard_setup', array( $this, 'dashboard_widget' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( HDGM_IMPORTER_FILE ), array( $this, 'action_links' ) );
 	}
@@ -269,6 +270,18 @@ class HDGM_Importer_Admin {
 		);
 		set_transient( 'hdgm_quick_result_' . get_current_user_id(), $result, 5 * MINUTE_IN_SECONDS );
 		wp_safe_redirect( admin_url( 'index.php#hdgm_importer_quick_link' ) );
+		exit;
+	}
+
+
+	public function handle_clean_newsletter() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Bạn không có quyền thực hiện thao tác này.', 'hdgm-importer' ) );
+		}
+		check_admin_referer( 'hdgm_importer_clean_newsletter' );
+		$cleaned = HDGM_Importer::instance()->clean_vatican_newsletter();
+		set_transient( 'hdgm_clean_nl_' . get_current_user_id(), $cleaned, 5 * MINUTE_IN_SECONDS );
+		wp_safe_redirect( admin_url( 'admin.php?page=hdgm-importer&hdgm_cleaned_nl=1#tab-log' ) );
 		exit;
 	}
 
@@ -736,6 +749,17 @@ class HDGM_Importer_Admin {
 				<?php wp_nonce_field( 'hdgm_importer_refresh_cats' ); ?>
 				<?php submit_button( __( 'Làm mới danh mục', 'hdgm-importer' ), 'secondary', 'submit', false ); ?>
 			</form>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline-block" onsubmit="return confirm('<?php echo esc_js( __( 'Gỡ dòng mời đăng ký newsletter khỏi mọi bài Vatican News đã đăng? Bản cũ khôi phục được trong Revisions.', 'hdgm-importer' ) ); ?>')">
+				<input type="hidden" name="action" value="hdgm_importer_clean_newsletter">
+				<?php wp_nonce_field( 'hdgm_importer_clean_newsletter' ); ?>
+				<?php submit_button( __( 'Dọn dòng newsletter Vatican', 'hdgm-importer' ), 'secondary', 'submit', false ); ?>
+			</form>
+			<?php if ( isset( $_GET['hdgm_cleaned_nl'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+				$cleaned_nl = (int) get_transient( 'hdgm_clean_nl_' . get_current_user_id() );
+				delete_transient( 'hdgm_clean_nl_' . get_current_user_id() );
+				?>
+				<div class="notice notice-success"><p><?php echo esc_html( sprintf( __( 'Đã gỡ dòng newsletter khỏi %d bài Vatican News.', 'hdgm-importer' ), $cleaned_nl ) ); ?></p></div>
+			<?php endif; ?>
 
 			<?php if ( ! empty( $last_run ) ) : ?>
 				<p>

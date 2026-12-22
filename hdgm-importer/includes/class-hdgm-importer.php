@@ -626,6 +626,59 @@ class HDGM_Importer {
 	/**
 	 * Map the article's source categories (only enabled ones) to WP categories.
 	 */
+	/**
+	 * Remove the Vatican News newsletter promo line from already-imported
+	 * posts. Returns number of posts cleaned. Revisions keep the old text.
+	 */
+	public function clean_vatican_newsletter() {
+		$posts = get_posts(
+			array(
+				'post_type'      => 'post',
+				'post_status'    => array( 'publish', 'draft', 'pending' ),
+				'posts_per_page' => -1,
+				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+					array(
+						'key'     => '_hdgm_source_url',
+						'value'   => 'vaticannews.va',
+						'compare' => 'LIKE',
+					),
+				),
+			)
+		);
+		$cleaned = 0;
+		foreach ( $posts as $post ) {
+			if ( false === strpos( $post->post_content, 'Cảm ơn bạn đã đọc bài viết này' ) ) {
+				continue;
+			}
+			$doc = new DOMDocument();
+			libxml_use_internal_errors( true );
+			$doc->loadHTML( '<?xml encoding="UTF-8"><div id="hdgm-root">' . $post->post_content . '</div>' );
+			libxml_clear_errors();
+			$xpath   = new DOMXPath( $doc );
+			$removed = 0;
+			foreach ( iterator_to_array( $xpath->query( '//p[contains(.,"Cảm ơn bạn đã đọc bài viết này")]|//div[contains(@class,"promotion_nl")]' ) ) as $node ) {
+				$node->parentNode->removeChild( $node );
+				$removed++;
+			}
+			if ( ! $removed ) {
+				continue;
+			}
+			$root    = $doc->getElementById( 'hdgm-root' );
+			$content = '';
+			foreach ( $root->childNodes as $child ) {
+				$content .= $doc->saveHTML( $child );
+			}
+			wp_update_post(
+				array(
+					'ID'           => $post->ID,
+					'post_content' => $content,
+				)
+			);
+			$cleaned++;
+		}
+		return $cleaned;
+	}
+
 	private function resolve_categories( $detail, $summary_item, $enabled, $options = array() ) {
 		$override = $options['wp_cat'] ?? '';
 		if ( '' !== $override && 'auto' !== (string) $override && (int) $override > 0 && term_exists( (int) $override, 'category' ) ) {

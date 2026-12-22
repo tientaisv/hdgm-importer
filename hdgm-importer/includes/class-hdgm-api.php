@@ -271,7 +271,7 @@ class HDGM_API {
 		$nodes = $xpath->query( '//div[contains(concat(" ", normalize-space(@class), " "), " article__text ")]' );
 		if ( $nodes && $nodes->length ) {
 			$node = $nodes->item( 0 );
-			foreach ( iterator_to_array( $xpath->query( './/script|.//noscript|.//style', $node ) ) as $junk ) {
+			foreach ( iterator_to_array( $xpath->query( './/script|.//noscript|.//style|.//div[contains(@class,"promotion_nl")]|.//div[contains(@class,"title__separator")]', $node ) ) as $junk ) {
 				$junk->parentNode->removeChild( $junk );
 			}
 			foreach ( $xpath->query( './/img', $node ) as $img ) {
