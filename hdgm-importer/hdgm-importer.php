@@ -3,7 +3,7 @@
  * Plugin Name:       HDGM Importer
  * Plugin URI:        https://hdgmvietnam.com
  * Description:       Tự động lấy bài viết từ hdgmvietnam.com theo danh mục đã chọn và map vào category WordPress, chống lấy trùng, tải ảnh về thư viện media, cấu hình hashtag, số bài mỗi lượt và cron.
- * Version:           0.5.0
+ * Version:           0.5.1
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Nguyễn Tài
@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'HDGM_IMPORTER_VERSION', '0.5.0' );
+define( 'HDGM_IMPORTER_VERSION', '0.5.1' );
 define( 'HDGM_IMPORTER_FILE', __FILE__ );
 define( 'HDGM_IMPORTER_DIR', plugin_dir_path( __FILE__ ) );
 define( 'HDGM_IMPORTER_OPTION', 'hdgm_importer_settings' );
@@ -39,7 +39,8 @@ function hdgm_importer_defaults() {
 		'per_run'         => 5,
 		'cron_interval'   => 'off',
 		'author_id'       => 0,
-		'keep_date'       => 1,
+		'keep_date'       => 0,
+		'intro_line'      => 1,
 		'source_credit'   => 1,
 		'justify_content' => 1,
 		'featured_top'    => 1,
@@ -61,6 +62,19 @@ function hdgm_importer_defaults() {
 		'update_manifest_url' => '',
 	);
 }
+
+function hdgm_importer_migrate() {
+	if ( get_option( 'hdgm_importer_date_migrated' ) ) {
+		return;
+	}
+	$saved = get_option( HDGM_IMPORTER_OPTION, array() );
+	if ( is_array( $saved ) && ! empty( $saved ) ) {
+		$saved['keep_date'] = 0; // Publish date = moment of importing/publishing.
+		update_option( HDGM_IMPORTER_OPTION, $saved );
+	}
+	update_option( 'hdgm_importer_date_migrated', 1 );
+}
+add_action( 'admin_init', 'hdgm_importer_migrate' );
 
 function hdgm_importer_settings() {
 	$saved = get_option( HDGM_IMPORTER_OPTION, array() );

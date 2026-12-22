@@ -345,6 +345,14 @@ class HDGM_Importer {
 			$content = $this->align_signature_lines( $content, $ai['signature_lines'] );
 		}
 
+		// Italic intro (sapo) shown at the top on the source site lives in
+		// metaDescription, not in the body: prepend it so it is not lost.
+		$intro = sanitize_textarea_field( $detail['metaDescription'] ?? '' );
+		if ( $intro && ! empty( $settings['intro_line'] )
+			&& false === mb_stripos( mb_substr( wp_strip_all_tags( $content ), 0, 600 ), mb_substr( $intro, 0, 60 ) ) ) {
+			$content = '<p style="text-align:justify;"><em>' . esc_html( $intro ) . '</em></p>' . "\n" . $content;
+		}
+
 		// Featured image first so it can also sit at the top of the content.
 		$photo         = $detail['photoUrl'] ?? ( $summary_item['photo'] ?? '' );
 		$attachment_id = $photo ? $this->sideload_image( $photo, 0, $title ) : 0;
@@ -407,6 +415,10 @@ class HDGM_Importer {
 				$postarr['post_date']     = $date;
 				$postarr['post_date_gmt'] = get_gmt_from_date( $date );
 			}
+		} else {
+			// Own publish moment (site clock), not the source date.
+			$postarr['post_date']     = current_time( 'mysql' );
+			$postarr['post_date_gmt'] = current_time( 'mysql', true );
 		}
 
 		$existing_id = (int) ( $summary_item['_existing_id'] ?? 0 );
