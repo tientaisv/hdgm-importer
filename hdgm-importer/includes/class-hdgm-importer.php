@@ -507,8 +507,9 @@ class HDGM_Importer {
 		}
 
 		return array(
-			'post_id' => $post_id,
-			'title'   => $title,
+			'post_id'    => $post_id,
+			'title'      => $title,
+			'categories' => wp_list_pluck( get_the_category( $post_id ), 'name' ),
 			'ai'      => $ai ? array(
 				'tokens'        => (int) ( $ai['_usage']['tokens'] ?? 0 ),
 				'format_issues' => $ai['format_issues'] ?? array(),

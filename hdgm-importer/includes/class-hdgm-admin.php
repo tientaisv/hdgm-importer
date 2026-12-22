@@ -167,7 +167,8 @@ class HDGM_Importer_Admin {
 		if ( is_array( $result ) ) {
 			delete_transient( 'hdgm_quick_result_' . get_current_user_id() );
 			foreach ( (array) $result['imported'] as $item ) {
-				echo '<p style="color:#1a7f37">✓ ' . esc_html__( 'Đã lấy:', 'hdgm-importer' ) . ' <a href="' . esc_url( $item['edit_link'] ?? '#' ) . '">' . esc_html( $item['title'] ) . '</a></p>';
+				$cats = ! empty( $item['categories'] ) ? ' — ' . esc_html__( 'Danh mục:', 'hdgm-importer' ) . ' ' . esc_html( implode( ', ', (array) $item['categories'] ) ) : '';
+				echo '<p style="color:#1a7f37">✓ ' . esc_html__( 'Đã lấy:', 'hdgm-importer' ) . ' <a href="' . esc_url( get_edit_post_link( $item['post_id'] ?? 0 ) ?: '#' ) . '">' . esc_html( $item['title'] ) . '</a>' . $cats . '</p>';
 			}
 			foreach ( (array) $result['errors'] as $error ) {
 				echo '<p style="color:#b32d2e">✗ ' . esc_html( $error ) . '</p>';
@@ -180,6 +181,39 @@ class HDGM_Importer_Admin {
 			<p>
 				<textarea name="hdgm_quick_links" rows="3" class="widefat" placeholder="<?php esc_attr_e( 'Dán link bài hdgmvietnam.com hoặc vaticannews.va, mỗi dòng một link', 'hdgm-importer' ); ?>"></textarea>
 			</p>
+			<p>
+				<label for="hdgm-quick-cat"><strong><?php esc_html_e( 'Category WordPress đích', 'hdgm-importer' ); ?></strong></label><br>
+				<input type="text" id="hdgm-quick-cat" class="widefat" list="hdgm-quick-categories" autocomplete="off"
+					value="<?php esc_attr_e( 'Theo danh mục đã map', 'hdgm-importer' ); ?>"
+					placeholder="<?php esc_attr_e( 'Gõ để tìm category…', 'hdgm-importer' ); ?>">
+				<input type="hidden" id="hdgm-quick-cat-value" name="hdgm_quick_wp_cat" value="">
+				<datalist id="hdgm-quick-categories">
+					<option value="<?php esc_attr_e( 'Theo danh mục đã map', 'hdgm-importer' ); ?>" data-value=""></option>
+					<option value="<?php esc_attr_e( 'Tự tạo theo danh mục gốc của bài', 'hdgm-importer' ); ?>" data-value="auto"></option>
+					<?php foreach ( $this->wp_category_paths() as $term_id => $path ) : ?>
+						<option value="<?php echo esc_attr( $path ); ?>" data-value="<?php echo esc_attr( $term_id ); ?>"></option>
+					<?php endforeach; ?>
+				</datalist>
+				<span class="description"><?php esc_html_e( 'Để mặc định thì bài vào category theo map đã cấu hình; gõ tìm để chọn category cụ thể cho lượt lấy này.', 'hdgm-importer' ); ?></span>
+			</p>
+			<script>
+			(function () {
+				var input = document.getElementById('hdgm-quick-cat');
+				var hidden = document.getElementById('hdgm-quick-cat-value');
+				var list = document.getElementById('hdgm-quick-categories');
+				if (!input || !hidden || !list) { return; }
+				var byLabel = {};
+				list.querySelectorAll('option').forEach(function (opt) { byLabel[opt.value.trim()] = opt.getAttribute('data-value'); });
+				function sync() {
+					var v = byLabel[input.value.trim()];
+					hidden.value = (typeof v === 'undefined') ? '' : v;
+					input.style.borderColor = (typeof v === 'undefined') ? '#d63638' : '';
+				}
+				input.addEventListener('input', sync);
+				input.addEventListener('change', sync);
+				input.addEventListener('focus', function () { input.select(); });
+			})();
+			</script>
 			<p>
 				<select name="hdgm_quick_status">
 					<option value=""><?php echo esc_html( sprintf( __( 'Theo cài đặt chung (%s)', 'hdgm-importer' ), 'publish' === $settings['post_status'] ? __( 'đăng thẳng', 'hdgm-importer' ) : __( 'nháp', 'hdgm-importer' ) ) ); ?></option>
@@ -201,9 +235,13 @@ class HDGM_Importer_Admin {
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- links are validated per line in import_by_links().
 		$links  = preg_split( '/\r\n|\r|\n/', (string) wp_unslash( $_POST['hdgm_quick_links'] ?? '' ) );
 		$status = sanitize_key( wp_unslash( $_POST['hdgm_quick_status'] ?? '' ) );
+		$wp_cat = isset( $_POST['hdgm_quick_wp_cat'] ) ? sanitize_text_field( wp_unslash( $_POST['hdgm_quick_wp_cat'] ) ) : '';
 		$result = HDGM_Importer::instance()->import_by_links(
 			array_filter( array_map( 'trim', (array) $links ) ),
-			array( 'post_status' => in_array( $status, array( 'publish', 'draft' ), true ) ? $status : '' )
+			array(
+				'post_status' => in_array( $status, array( 'publish', 'draft' ), true ) ? $status : '',
+				'wp_cat'      => $wp_cat,
+			)
 		);
 		set_transient( 'hdgm_quick_result_' . get_current_user_id(), $result, 5 * MINUTE_IN_SECONDS );
 		wp_safe_redirect( admin_url( 'index.php#hdgm_importer_quick_link' ) );

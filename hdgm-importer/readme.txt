@@ -4,7 +4,7 @@ Tags: import, rss, cron, hdgm, catholic
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.7.2
+Stable tag: 0.7.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -45,6 +45,10 @@ Lưu ý: nội dung thuộc về Hội Đồng Giám Mục Việt Nam. Hãy ghi 
 4. Bấm "Chạy lấy bài ngay" để test, sau đó bật cron nếu muốn chạy tự động.
 
 == Changelog ==
+
+= 0.7.3 =
+* Widget Dashboard có ô chọn Category WordPress đích (gõ tìm, cha › con),
+  mặc định theo map đã cấu hình; kết quả báo rõ bài vào danh mục nào.
 
 = 0.7.2 =
 * AI tự xoay model: lấy danh sách model key được phép dùng, model quá tải/
