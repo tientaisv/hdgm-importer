@@ -57,31 +57,48 @@ class HDGM_AI {
 			return new WP_Error( 'hdgm_ai_off', __( 'AI chưa bật hoặc chưa có API key.', 'hdgm-importer' ) );
 		}
 
-		$prompt = self::build_prompt( $payload );
-		$model  = sanitize_text_field( $settings['ai_model'] ?? 'gemini-2.5-flash' );
-		$url    = self::ENDPOINT . rawurlencode( $model ) . ':generateContent';
-
-		$response = wp_remote_post(
-			$url,
-			array(
-				'timeout' => 60,
-				'headers' => array(
-					'Content-Type'   => 'application/json',
-					'x-goog-api-key' => trim( (string) $settings['ai_api_key'] ),
-				),
-				'body'    => wp_json_encode(
+		$prompt   = self::build_prompt( $payload );
+		$response = null;
+		$model    = '';
+		$code     = 0;
+		foreach ( self::models( $settings ) as $model ) {
+			$url = self::ENDPOINT . rawurlencode( $model ) . ':generateContent';
+			for ( $attempt = 1; $attempt <= 3; $attempt++ ) {
+				$response = wp_remote_post(
+					$url,
 					array(
-						'contents'         => array(
-							array( 'parts' => array( array( 'text' => $prompt ) ) ),
+						'timeout' => 60,
+						'headers' => array(
+							'Content-Type'   => 'application/json',
+							'x-goog-api-key' => trim( (string) $settings['ai_api_key'] ),
 						),
-						'generationConfig' => array(
-							'temperature'      => 0.3,
-							'responseMimeType' => 'application/json',
+						'body'    => wp_json_encode(
+							array(
+								'contents'         => array(
+									array( 'parts' => array( array( 'text' => $prompt ) ) ),
+								),
+								'generationConfig' => array(
+									'temperature'      => 0.3,
+									'responseMimeType' => 'application/json',
+								),
+							)
 						),
 					)
-				),
-			)
-		);
+				);
+				$code = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
+				if ( 200 === $code ) {
+					break 2;
+				}
+				if ( in_array( $code, array( 429, 503 ), true ) && $attempt < 3 ) {
+					sleep( 2 * $attempt );
+					continue;
+				}
+				break;
+			}
+			if ( ! in_array( $code, array( 429, 503 ), true ) ) {
+				break;
+			}
+		}
 		if ( is_wp_error( $response ) ) {
 			return $response;
 		}
@@ -102,6 +119,52 @@ class HDGM_AI {
 			'tokens' => (int) ( $data['usageMetadata']['totalTokenCount'] ?? 0 ),
 		);
 		return $result;
+	}
+
+
+	/** Models this key may use (ListModels), configured first, Flash before Pro. */
+	public static function models( $settings ) {
+		$configured = sanitize_text_field( $settings['ai_model'] ?? 'gemini-2.5-flash' );
+		$cached     = get_transient( 'hdgm_ai_models' );
+		if ( is_array( $cached ) && $cached ) {
+			$models = $cached;
+		} else {
+			$models   = array();
+			$response = wp_remote_get(
+				'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100',
+				array(
+					'timeout' => 20,
+					'headers' => array( 'x-goog-api-key' => trim( (string) $settings['ai_api_key'] ) ),
+				)
+			);
+			if ( ! is_wp_error( $response ) && 200 === (int) wp_remote_retrieve_response_code( $response ) ) {
+				$data = json_decode( wp_remote_retrieve_body( $response ), true );
+				foreach ( (array) ( $data['models'] ?? array() ) as $model ) {
+					$name = str_replace( 'models/', '', (string) ( $model['name'] ?? '' ) );
+					if ( $name && in_array( 'generateContent', (array) ( $model['supportedGenerationMethods'] ?? array() ), true )
+						&& false !== strpos( $name, 'gemini' ) && false === strpos( $name, 'embedding' ) ) {
+						$models[] = $name;
+					}
+				}
+			}
+			if ( ! $models ) {
+				$models = array( 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.5-pro' );
+			}
+			usort(
+				$models,
+				static function ( $a, $b ) {
+					$rank = static function ( $m ) {
+						if ( false !== strpos( $m, 'flash-lite' ) ) {
+							return 1;
+						}
+						return false !== strpos( $m, 'flash' ) ? 0 : 2;
+					};
+					return $rank( $a ) <=> $rank( $b );
+				}
+			);
+			set_transient( 'hdgm_ai_models', $models, 12 * HOUR_IN_SECONDS );
+		}
+		return apply_filters( 'hdgm_ai_models', array_values( array_unique( array_merge( array( $configured ), $models ) ) ) );
 	}
 
 	/**
@@ -126,9 +189,9 @@ class HDGM_AI {
 							array( 'parts' => array( array( 'text' => 'Trả lời đúng một từ: OK' ) ) ),
 						),
 						'generationConfig' => array( 'maxOutputTokens' => 10 ),
-					)
-				),
-			)
+						)
+					),
+				)
 		);
 		if ( is_wp_error( $response ) ) {
 			return $response;
