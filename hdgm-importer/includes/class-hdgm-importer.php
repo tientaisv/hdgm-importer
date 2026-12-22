@@ -421,6 +421,10 @@ class HDGM_Importer {
 			$postarr['post_date_gmt'] = current_time( 'mysql', true );
 		}
 
+		$final_status = $postarr['post_status'];
+		if ( 'publish' === $final_status ) {
+			$postarr['post_status'] = 'draft';
+		}
 		$existing_id = (int) ( $summary_item['_existing_id'] ?? 0 );
 		if ( $existing_id && get_post( $existing_id ) ) {
 			$postarr['ID'] = $existing_id;
@@ -467,6 +471,15 @@ class HDGM_Importer {
 			if ( ! empty( $ai['alt_text'] ) ) {
 				update_post_meta( $attachment_id, '_wp_attachment_image_alt', $ai['alt_text'] );
 			}
+		}
+
+		if ( 'publish' === $final_status ) {
+			wp_update_post(
+				array(
+					'ID'          => $post_id,
+					'post_status' => 'publish',
+				)
+			);
 		}
 
 		global $wpdb;
