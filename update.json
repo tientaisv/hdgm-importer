@@ -1,8 +1,8 @@
 {
-  "version": "0.7.3",
-  "download_url": "https://raw.githubusercontent.com/tientaisv/hdgm-importer/main/releases/hdgm-importer-0.7.3.zip",
+  "version": "0.7.4",
+  "download_url": "https://raw.githubusercontent.com/tientaisv/hdgm-importer/main/releases/hdgm-importer-0.7.4.zip",
   "homepage": "https://github.com/tientaisv/hdgm-importer",
-  "changelog": "Widget Dashboard chọn được Category đích; kết quả báo danh mục bài đã vào.",
+  "changelog": "Widget Dashboard bắt buộc chọn Category đích trước khi lấy bài.",
   "requires": "6.0",
   "tested": "7.2",
   "requires_php": "7.4"

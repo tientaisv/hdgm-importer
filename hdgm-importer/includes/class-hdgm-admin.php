@@ -183,18 +183,18 @@ class HDGM_Importer_Admin {
 			</p>
 			<p>
 				<label for="hdgm-quick-cat"><strong><?php esc_html_e( 'Category WordPress đích', 'hdgm-importer' ); ?></strong></label><br>
-				<input type="text" id="hdgm-quick-cat" class="widefat" list="hdgm-quick-categories" autocomplete="off"
-					value="<?php esc_attr_e( 'Theo danh mục đã map', 'hdgm-importer' ); ?>"
-					placeholder="<?php esc_attr_e( 'Gõ để tìm category…', 'hdgm-importer' ); ?>">
+				<input type="text" id="hdgm-quick-cat" class="widefat" list="hdgm-quick-categories" autocomplete="off" required
+					value=""
+					placeholder="<?php esc_attr_e( 'Gõ để tìm và chọn category đích… (bắt buộc)', 'hdgm-importer' ); ?>">
 				<input type="hidden" id="hdgm-quick-cat-value" name="hdgm_quick_wp_cat" value="">
 				<datalist id="hdgm-quick-categories">
-					<option value="<?php esc_attr_e( 'Theo danh mục đã map', 'hdgm-importer' ); ?>" data-value=""></option>
+					<option value="<?php esc_attr_e( 'Theo danh mục đã map', 'hdgm-importer' ); ?>" data-value="map"></option>
 					<option value="<?php esc_attr_e( 'Tự tạo theo danh mục gốc của bài', 'hdgm-importer' ); ?>" data-value="auto"></option>
 					<?php foreach ( $this->wp_category_paths() as $term_id => $path ) : ?>
 						<option value="<?php echo esc_attr( $path ); ?>" data-value="<?php echo esc_attr( $term_id ); ?>"></option>
 					<?php endforeach; ?>
 				</datalist>
-				<span class="description"><?php esc_html_e( 'Để mặc định thì bài vào category theo map đã cấu hình; gõ tìm để chọn category cụ thể cho lượt lấy này.', 'hdgm-importer' ); ?></span>
+				<span class="description"><?php esc_html_e( 'Bắt buộc chọn category đích cho lượt lấy này: gõ để tìm, hoặc chọn "Theo danh mục đã map" / "Tự tạo theo danh mục gốc của bài".', 'hdgm-importer' ); ?></span>
 			</p>
 			<script>
 			(function () {
@@ -212,6 +212,15 @@ class HDGM_Importer_Admin {
 				input.addEventListener('input', sync);
 				input.addEventListener('change', sync);
 				input.addEventListener('focus', function () { input.select(); });
+				input.form.addEventListener('submit', function (e) {
+					sync();
+					if (hidden.value === '') {
+						e.preventDefault();
+						input.style.borderColor = '#d63638';
+						input.focus();
+						alert('<?php echo esc_js( __( 'Hãy gõ tìm và chọn Category WordPress đích trước khi lấy bài.', 'hdgm-importer' ) ); ?>');
+					}
+				});
 			})();
 			</script>
 			<p>
@@ -236,6 +245,21 @@ class HDGM_Importer_Admin {
 		$links  = preg_split( '/\r\n|\r|\n/', (string) wp_unslash( $_POST['hdgm_quick_links'] ?? '' ) );
 		$status = sanitize_key( wp_unslash( $_POST['hdgm_quick_status'] ?? '' ) );
 		$wp_cat = isset( $_POST['hdgm_quick_wp_cat'] ) ? sanitize_text_field( wp_unslash( $_POST['hdgm_quick_wp_cat'] ) ) : '';
+		if ( '' === $wp_cat ) {
+			set_transient(
+				'hdgm_quick_result_' . get_current_user_id(),
+				array(
+					'imported' => array(),
+					'errors'   => array( __( 'Chưa chọn Category WordPress đích. Hãy gõ tìm và chọn category trước khi lấy bài.', 'hdgm-importer' ) ),
+				),
+				5 * MINUTE_IN_SECONDS
+			);
+			wp_safe_redirect( admin_url( 'index.php#hdgm_importer_quick_link' ) );
+			exit;
+		}
+		if ( 'map' === $wp_cat ) {
+			$wp_cat = '';
+		}
 		$result = HDGM_Importer::instance()->import_by_links(
 			array_filter( array_map( 'trim', (array) $links ) ),
 			array(
