@@ -309,9 +309,19 @@ class HDGM_Importer_Admin {
 				<div class="notice notice-success"><p><?php esc_html_e( 'Đã chạy một lượt lấy bài. Xem nhật ký bên dưới.', 'hdgm-importer' ); ?></p></div>
 			<?php endif; ?>
 
+			<h2 class="nav-tab-wrapper hdgm-tabs">
+				<a href="#tab-general" class="nav-tab" data-tab="general"><?php esc_html_e( 'Cài đặt chung', 'hdgm-importer' ); ?></a>
+				<a href="#tab-mapping" class="nav-tab" data-tab="mapping"><?php esc_html_e( 'Danh mục & Hashtag', 'hdgm-importer' ); ?></a>
+				<a href="#tab-ai" class="nav-tab" data-tab="ai"><?php esc_html_e( 'AI & Cập nhật', 'hdgm-importer' ); ?></a>
+				<a href="#tab-link" class="nav-tab" data-tab="link"><?php esc_html_e( 'Lấy theo link', 'hdgm-importer' ); ?></a>
+				<a href="#tab-log" class="nav-tab" data-tab="log"><?php esc_html_e( 'Chạy tay & Nhật ký', 'hdgm-importer' ); ?></a>
+			</h2>
+			<style>.hdgm-tab-panel{display:none}.hdgm-tab-panel.active{display:block}.hdgm-tabs{margin-bottom:1em}</style>
+
 			<form method="post" action="options.php">
 				<?php settings_fields( 'hdgm_importer' ); ?>
 
+				<div class="hdgm-tab-panel" data-panel="general">
 				<h2><?php esc_html_e( 'Cài đặt chung', 'hdgm-importer' ); ?></h2>
 				<table class="form-table" role="presentation">
 					<tr>
@@ -379,6 +389,9 @@ class HDGM_Importer_Admin {
 					</tr>
 				</table>
 
+				<?php submit_button( __( 'Lưu cài đặt', 'hdgm-importer' ) ); ?>
+				</div>
+				<div class="hdgm-tab-panel" data-panel="ai">
 							<h2><?php esc_html_e( 'AI hỗ trợ (Gemini)', 'hdgm-importer' ); ?></h2>
 			<p class="description"><?php esc_html_e( 'AI chỉ sinh phần phụ trợ quanh bài (tóm tắt, hashtag, SEO, alt ảnh, gợi ý category, phát hiện lỗi định dạng), không viết lại nội dung gốc. Lỗi AI không chặn việc lấy bài.', 'hdgm-importer' ); ?></p>
 			<table class="form-table" role="presentation">
@@ -428,6 +441,9 @@ class HDGM_Importer_Admin {
 				</tr>
 			</table>
 
+				<?php submit_button( __( 'Lưu cài đặt', 'hdgm-importer' ) ); ?>
+				</div>
+				<div class="hdgm-tab-panel" data-panel="mapping">
 <h2><?php esc_html_e( 'Hashtag', 'hdgm-importer' ); ?></h2>
 				<table class="form-table" role="presentation">
 					<tr>
@@ -517,9 +533,11 @@ class HDGM_Importer_Admin {
 				<?php endif; ?>
 
 				<?php submit_button( __( 'Lưu cài đặt', 'hdgm-importer' ) ); ?>
+				</div>
 			</form>
 
-						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:1em 0;">
+			<div class="hdgm-tab-panel" data-panel="ai">
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:1em 0;">
 				<input type="hidden" name="action" value="hdgm_importer_test_ai">
 				<?php wp_nonce_field( 'hdgm_importer_test_ai' ); ?>
 				<?php submit_button( __( 'Kiểm tra key Gemini', 'hdgm-importer' ), 'secondary', 'submit', false ); ?>
@@ -530,7 +548,8 @@ class HDGM_Importer_Admin {
 				<?php submit_button( __( 'Kiểm tra cập nhật ngay', 'hdgm-importer' ), 'secondary', 'submit', false ); ?>
 			</form>
 
-<hr>
+			</div>
+			<div class="hdgm-tab-panel" data-panel="link">
 			<h2><?php esc_html_e( 'Lấy bài theo link nguồn', 'hdgm-importer' ); ?></h2>
 			<p class="description"><?php esc_html_e( 'Dán link bài viết hdgmvietnam.com (mỗi link một dòng, tối đa 20 link). Bài đã lấy sẽ bỏ qua, trừ khi tick cập nhật bài cũ.', 'hdgm-importer' ); ?></p>
 			<datalist id="hdgm-wp-categories-link">
@@ -576,7 +595,8 @@ class HDGM_Importer_Admin {
 				<?php submit_button( __( 'Lấy bài theo link', 'hdgm-importer' ), 'primary', 'submit', false ); ?>
 			</form>
 
-			<hr>
+			</div>
+			<div class="hdgm-tab-panel" data-panel="log">
 			<h2><?php esc_html_e( 'Chạy tay & nhật ký', 'hdgm-importer' ); ?></h2>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline-block;margin-right:8px">
 				<input type="hidden" name="action" value="hdgm_importer_run">
@@ -629,9 +649,29 @@ class HDGM_Importer_Admin {
 			<?php endif; ?>
 
 			<?php $this->render_imported_list(); ?>
+			</div>
 		</div>
 		<script>
 		(function () {
+			var tabs = document.querySelectorAll('.hdgm-tabs .nav-tab');
+			var panels = document.querySelectorAll('.hdgm-tab-panel');
+			function showTab(name) {
+				var found = false;
+				tabs.forEach(function (t) {
+					var on = t.getAttribute('data-tab') === name;
+					t.classList.toggle('nav-tab-active', on);
+					if (on) found = true;
+				});
+				if (!found) name = 'general';
+				panels.forEach(function (p) { p.classList.toggle('active', p.getAttribute('data-panel') === name); });
+			}
+			tabs.forEach(function (t) {
+				t.addEventListener('click', function () { showTab(t.getAttribute('data-tab')); });
+			});
+			var initial = (location.hash || '').replace('#tab-', '');
+			if (!initial && /[?&]hdgm_ran=/.test(location.search)) initial = 'log';
+			showTab(initial || 'general');
+
 			function optionsByLabel(id) {
 				var list = document.getElementById(id), map = {};
 				if (list) Array.prototype.forEach.call(list.options, function (opt) { map[opt.value] = opt; });
