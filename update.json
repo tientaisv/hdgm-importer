@@ -1,8 +1,8 @@
 {
-  "version": "0.7.6",
-  "download_url": "https://raw.githubusercontent.com/tientaisv/hdgm-importer/main/releases/hdgm-importer-0.7.6.zip",
+  "version": "0.7.7",
+  "download_url": "https://raw.githubusercontent.com/tientaisv/hdgm-importer/main/releases/hdgm-importer-0.7.7.zip",
   "homepage": "https://github.com/tientaisv/hdgm-importer",
-  "changelog": "Một bài một nguồn đúng nơi đã lấy; nút chuẩn hóa nguồn bài cũ.",
+  "changelog": "Nhật ký chi tiết từng bước + lịch sử 20 lượt; thông báo ghi rõ nhập/bỏ qua/lỗi.",
   "requires": "6.0",
   "tested": "7.2",
   "requires_php": "7.4"

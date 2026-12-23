@@ -18,6 +18,20 @@ class HDGM_Importer {
 		return self::$instance;
 	}
 
+	/** Append one timestamped line to a run summary. */
+	private function log_line( &$summary, $message ) {
+		$summary['lines'][] = '[' . current_time( 'H:i:s' ) . '] ' . $message;
+	}
+
+	/** Persist last run + keep the last 20 runs as history. */
+	private function save_log( $summary ) {
+		$summary['finished'] = current_time( 'mysql' );
+		update_option( HDGM_IMPORTER_LOG_OPTION, $summary, false );
+		$history   = get_option( 'hdgm_importer_log_history', array() );
+		$history[] = $summary;
+		update_option( 'hdgm_importer_log_history', array_slice( $history, -20 ), false );
+	}
+
 	/**
 	 * Run one import pass.
 	 *
@@ -31,10 +45,14 @@ class HDGM_Importer {
 			'imported' => array(),
 			'skipped'  => 0,
 			'errors'   => array(),
+			'lines'    => array(),
 		);
+		$this->log_line( $summary, sprintf( __( 'Bắt đầu lượt lấy bài (%s).', 'hdgm-importer' ), $trigger ) );
 
 		if ( get_transient( 'hdgm_importer_lock' ) ) {
 			$summary['errors'][] = __( 'Một lượt lấy bài khác đang chạy, bỏ qua lượt này.', 'hdgm-importer' );
+			$this->log_line( $summary, __( 'Dừng: một lượt khác đang chạy (khóa chống chồng lượt).', 'hdgm-importer' ) );
+			$this->save_log( $summary );
 			return $summary;
 		}
 		set_transient( 'hdgm_importer_lock', 1, 10 * MINUTE_IN_SECONDS );
@@ -44,9 +62,20 @@ class HDGM_Importer {
 			$enabled  = $this->enabled_categories( $settings );
 			if ( empty( $enabled ) ) {
 				$summary['errors'][] = __( 'Chưa bật danh mục nào để lấy bài.', 'hdgm-importer' );
+				$this->log_line( $summary, __( 'Dừng: chưa có dòng map danh mục nào được bật. Kiểm tra tab Danh mục & Hashtag.', 'hdgm-importer' ) );
 				return $summary;
 			}
 			$per_run = max( 1, min( 50, (int) $settings['per_run'] ) );
+			$this->log_line(
+				$summary,
+				sprintf(
+					/* translators: 1: category count, 2: per-run quota, 3: post status */
+					__( 'Cấu hình: %1$d danh mục đang bật, tối đa %2$d bài/lượt, trạng thái bài: %3$s.', 'hdgm-importer' ),
+					count( $enabled ),
+					$per_run,
+					'publish' === $settings['post_status'] ? __( 'đăng thẳng', 'hdgm-importer' ) : __( 'nháp', 'hdgm-importer' )
+				)
+			);
 
 			// Collect fresh candidates per category.
 			$queues = array();
@@ -89,17 +118,43 @@ class HDGM_Importer {
 				}
 			);
 
+			$this->log_line( $summary, sprintf( __( 'Chọn %d bài mới để nhập.', 'hdgm-importer' ), count( $selected ) ) );
+			if ( empty( $selected ) ) {
+				$this->log_line( $summary, __( 'Không có bài mới: mọi bài mới nhất của các danh mục đã bật đều đã lấy trước đó, hoặc nguồn không trả bài.', 'hdgm-importer' ) );
+			}
 			foreach ( $selected as $item ) {
 				$result = $this->import_article( $item, $settings, $enabled );
 				if ( is_wp_error( $result ) ) {
 					$summary['errors'][] = sprintf( '%s: %s', $item['title'] ?? $item['id'], $result->get_error_message() );
+					$this->log_line( $summary, sprintf( __( 'LỖI nhập "%1$s": %2$s', 'hdgm-importer' ), $item['title'] ?? $item['id'], $result->get_error_message() ) );
 				} else {
 					$summary['imported'][] = $result;
+					$this->log_line(
+						$summary,
+						sprintf(
+							/* translators: 1: title, 2: post ID, 3: status, 4: categories */
+							__( 'Đã nhập "%1$s" → bài #%2$d (%3$s), danh mục: %4$s.', 'hdgm-importer' ),
+							$result['title'],
+							$result['post_id'],
+							$result['status'] ?? '',
+							! empty( $result['categories'] ) ? implode( ', ', $result['categories'] ) : __( '(chưa có danh mục)', 'hdgm-importer' )
+						)
+					);
 				}
 			}
+			$this->log_line(
+				$summary,
+				sprintf(
+					/* translators: 1: imported, 2: skipped, 3: errors */
+					__( 'Kết thúc: nhập %1$d bài, bỏ qua %2$d bài đã có, %3$d lỗi.', 'hdgm-importer' ),
+					count( $summary['imported'] ),
+					(int) $summary['skipped'],
+					count( $summary['errors'] )
+				)
+			);
 		} finally {
 			delete_transient( 'hdgm_importer_lock' );
-			update_option( HDGM_IMPORTER_LOG_OPTION, $summary, false );
+			$this->save_log( $summary );
 		}
 
 		return $summary;
@@ -120,13 +175,17 @@ class HDGM_Importer {
 	 * Pages newest-first and stops once a whole page is already imported.
 	 */
 	private function fresh_candidates( $code, $limit, &$summary ) {
-		$fresh = array();
+		$fresh    = array();
+		$fetched  = 0;
+		$existing = 0;
 		for ( $page = 1; $page <= 5 && count( $fresh ) < $limit; $page++ ) {
 			$items = HDGM_API::articles_by_category( $code, $page, 20 );
 			if ( is_wp_error( $items ) ) {
 				$summary['errors'][] = sprintf( '[%s] %s', $code, $items->get_error_message() );
+				$this->log_line( $summary, sprintf( __( 'Danh mục %1$s: LỖI gọi nguồn — %2$s', 'hdgm-importer' ), $code, $items->get_error_message() ) );
 				break;
 			}
+			$fetched += count( $items );
 			if ( empty( $items ) ) {
 				break;
 			}
@@ -137,6 +196,7 @@ class HDGM_Importer {
 				}
 				if ( $this->already_imported( $item['id'] ) ) {
 					$summary['skipped']++;
+					$existing++;
 					continue;
 				}
 				$new_on_page++;
@@ -148,6 +208,17 @@ class HDGM_Importer {
 				break; // Everything older is imported too.
 			}
 		}
+		$this->log_line(
+			$summary,
+			sprintf(
+				/* translators: 1: category code, 2: fetched, 3: already imported, 4: fresh */
+				__( 'Danh mục %1$s: nguồn trả %2$d bài, %3$d bài đã lấy trước đó, giữ %4$d bài mới để nhập.', 'hdgm-importer' ),
+				$code,
+				$fetched,
+				$existing,
+				count( $fresh )
+			)
+		);
 		return $fresh;
 	}
 
@@ -240,7 +311,9 @@ class HDGM_Importer {
 			'imported' => array(),
 			'skipped'  => 0,
 			'errors'   => array(),
+			'lines'    => array(),
 		);
+		$this->log_line( $summary, sprintf( __( 'Bắt đầu lấy bài theo link (%d link).', 'hdgm-importer' ), count( (array) $links ) ) );
 		if ( get_transient( 'hdgm_importer_lock' ) ) {
 			$summary['errors'][] = __( 'Một lượt lấy bài khác đang chạy, bỏ qua lượt này.', 'hdgm-importer' );
 			return $summary;
@@ -301,7 +374,7 @@ class HDGM_Importer {
 			}
 		} finally {
 			delete_transient( 'hdgm_importer_lock' );
-			update_option( HDGM_IMPORTER_LOG_OPTION, $summary, false );
+			$this->save_log( $summary );
 		}
 		return $summary;
 	}
@@ -514,6 +587,8 @@ class HDGM_Importer {
 			'post_id'    => $post_id,
 			'title'      => $title,
 			'categories' => wp_list_pluck( get_the_category( $post_id ), 'name' ),
+			'status'     => get_post_status( $post_id ),
+			'permalink'  => get_permalink( $post_id ),
 			'ai'      => $ai ? array(
 				'tokens'        => (int) ( $ai['_usage']['tokens'] ?? 0 ),
 				'format_issues' => $ai['format_issues'] ?? array(),

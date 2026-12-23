@@ -458,8 +458,25 @@ class HDGM_Importer_Admin {
 			<h1><?php esc_html_e( 'HDGM Importer', 'hdgm-importer' ); ?></h1>
 			<p><?php esc_html_e( 'Tự động lấy bài viết từ hdgmvietnam.com theo danh mục đã chọn. Bài đã lấy sẽ không lấy lại.', 'hdgm-importer' ); ?></p>
 
-			<?php if ( isset( $_GET['hdgm_ran'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended ?>
-				<div class="notice notice-success"><p><?php esc_html_e( 'Đã chạy một lượt lấy bài. Xem nhật ký bên dưới.', 'hdgm-importer' ); ?></p></div>
+			<?php if ( isset( $_GET['hdgm_ran'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+				$ran_imported = count( $last_run['imported'] ?? array() );
+				$ran_errors   = count( $last_run['errors'] ?? array() );
+				$ran_class    = $ran_errors ? 'notice-warning' : ( $ran_imported ? 'notice-success' : 'notice-info' );
+				?>
+				<div class="notice <?php echo esc_attr( $ran_class ); ?>"><p>
+				<?php
+				printf(
+					/* translators: 1: imported, 2: skipped, 3: errors */
+					esc_html__( 'Lượt chạy xong: nhập %1$d bài, bỏ qua %2$d bài đã có, %3$d lỗi. Chi tiết từng bước ở tab Chạy tay & Nhật ký.', 'hdgm-importer' ),
+					$ran_imported,
+					(int) ( $last_run['skipped'] ?? 0 ),
+					$ran_errors
+				);
+				if ( ! $ran_imported && ! $ran_errors ) {
+					echo ' ' . esc_html__( 'Không nhập bài nào vì không có bài mới (xem dòng nhật ký theo từng danh mục).', 'hdgm-importer' );
+				}
+				?>
+				</p></div>
 			<?php endif; ?>
 
 			<h2 class="nav-tab-wrapper hdgm-tabs">
@@ -803,6 +820,8 @@ class HDGM_Importer_Admin {
 					<ul>
 						<?php foreach ( $last_run['imported'] as $item ) : ?>
 							<li><a href="<?php echo esc_url( get_edit_post_link( $item['post_id'] ) ); ?>"><?php echo esc_html( $item['title'] ); ?></a>
+								<span class="description">(<?php echo esc_html( sprintf( '#%d, %s, %s', (int) $item['post_id'], $item['status'] ?? get_post_status( $item['post_id'] ), ! empty( $item['categories'] ) ? implode( ', ', (array) $item['categories'] ) : __( 'chưa có danh mục', 'hdgm-importer' ) ) ); ?>)</span>
+								<?php if ( ! empty( $item['permalink'] ) ) : ?><a href="<?php echo esc_url( $item['permalink'] ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Xem bài', 'hdgm-importer' ); ?></a><?php endif; ?>
 								<?php if ( ! empty( $item['ai'] ) ) : ?>
 									<span class="description"><?php echo esc_html( sprintf( __( 'AI: %d token', 'hdgm-importer' ), (int) $item['ai']['tokens'] ) ); ?></span>
 									<?php if ( ! empty( $item['ai']['format_issues'] ) ) : ?>
@@ -822,6 +841,36 @@ class HDGM_Importer_Admin {
 						<?php endforeach; ?>
 					</ul></div>
 				<?php endif; ?>
+				<?php if ( ! empty( $last_run['lines'] ) ) : ?>
+					<h3><?php esc_html_e( 'Nhật ký chi tiết lượt gần nhất', 'hdgm-importer' ); ?></h3>
+					<pre style="background:#1d2327;color:#f0f0f1;padding:12px;border-radius:6px;overflow:auto;max-height:360px;white-space:pre-wrap"><?php echo esc_html( implode( "\n", (array) $last_run['lines'] ) ); ?></pre>
+				<?php endif; ?>
+			<?php endif; ?>
+			<?php $history = array_reverse( (array) get_option( 'hdgm_importer_log_history', array() ) ); ?>
+			<?php if ( count( $history ) > 1 ) : ?>
+				<h3><?php esc_html_e( 'Lịch sử các lượt chạy (20 lượt gần nhất)', 'hdgm-importer' ); ?></h3>
+				<table class="widefat striped" style="max-width:900px">
+					<thead><tr>
+						<th><?php esc_html_e( 'Thời gian', 'hdgm-importer' ); ?></th>
+						<th><?php esc_html_e( 'Kiểu chạy', 'hdgm-importer' ); ?></th>
+						<th><?php esc_html_e( 'Nhập', 'hdgm-importer' ); ?></th>
+						<th><?php esc_html_e( 'Bỏ qua', 'hdgm-importer' ); ?></th>
+						<th><?php esc_html_e( 'Lỗi', 'hdgm-importer' ); ?></th>
+						<th><?php esc_html_e( 'Lỗi đầu tiên', 'hdgm-importer' ); ?></th>
+					</tr></thead>
+					<tbody>
+					<?php foreach ( $history as $run ) : ?>
+						<tr>
+							<td><?php echo esc_html( $run['time'] ?? '' ); ?></td>
+							<td><?php echo esc_html( $run['trigger'] ?? '' ); ?></td>
+							<td><?php echo esc_html( count( $run['imported'] ?? array() ) ); ?></td>
+							<td><?php echo esc_html( (int) ( $run['skipped'] ?? 0 ) ); ?></td>
+							<td><?php echo esc_html( count( $run['errors'] ?? array() ) ); ?></td>
+							<td><?php echo esc_html( $run['errors'][0] ?? '' ); ?></td>
+						</tr>
+					<?php endforeach; ?>
+					</tbody>
+				</table>
 			<?php endif; ?>
 
 			<?php $this->render_imported_list(); ?>
