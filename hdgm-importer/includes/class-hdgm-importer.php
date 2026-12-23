@@ -322,6 +322,9 @@ class HDGM_Importer {
 		}
 
 		$content = $this->clean_content( (string) ( $detail['content'] ?? '' ) );
+		if ( ! empty( $settings['source_credit'] ) ) {
+			$content = $this->strip_body_source_lines( $content );
+		}
 		$content = $this->localize_content_images( $content );
 		if ( ! empty( $settings['justify_content'] ) ) {
 			$content = $this->justify_content( $content );
@@ -377,7 +380,8 @@ class HDGM_Importer {
 		// and never appears in the body, so it must be added here.
 		$footer = array();
 		$author = sanitize_text_field( $detail['authorName'] ?? '' );
-		if ( $author && ! empty( $settings['author_line'] ) ) {
+		if ( $author && ! empty( $settings['author_line'] )
+			&& mb_strtolower( $author ) !== mb_strtolower( $this->source_display_name( $source_url ) ) ) {
 			$bare = trim( preg_replace( '/^(chuyển ngữ|tác giả|nguồn)\s*:\s*/iu', '', $author ) );
 			$tail = mb_substr( wp_strip_all_tags( $content ), -800 );
 			if ( '' === $bare || false === mb_stripos( $tail, $bare ) ) {
@@ -389,7 +393,7 @@ class HDGM_Importer {
 				'<em>%s <a href="%s" target="_blank" rel="noopener">%s</a></em>',
 				esc_html__( 'Nguồn:', 'hdgm-importer' ),
 				esc_url( $source_url ),
-				false !== strpos( $source_url, 'vaticannews.va' ) ? esc_html__( 'Vatican News', 'hdgm-importer' ) : esc_html__( 'Hội Đồng Giám Mục Việt Nam', 'hdgm-importer' )
+				esc_html( $this->source_display_name( $source_url ) )
 			);
 		}
 		if ( $footer ) {
@@ -677,6 +681,90 @@ class HDGM_Importer {
 			$cleaned++;
 		}
 		return $cleaned;
+	}
+
+	/** Display name of the site an article was actually taken from. */
+	private function source_display_name( $source_url ) {
+		return false !== strpos( (string) $source_url, 'vaticannews.va' )
+			? __( 'Vatican News', 'hdgm-importer' )
+			: __( 'Hội Đồng Giám Mục Việt Nam', 'hdgm-importer' );
+	}
+
+	/**
+	 * Drop "Nguồn: ..." credit paragraphs already inside the body (e.g. an
+	 * HDGM article crediting vaticannews.va). The plugin footer credits the
+	 * site the article was actually taken from, so keeping both shows two
+	 * sources. Only short paragraphs that are just a source line go.
+	 */
+	private function strip_body_source_lines( $content ) {
+		if ( false === mb_stripos( $content, 'Nguồn' ) ) {
+			return $content;
+		}
+		$doc = new DOMDocument();
+		libxml_use_internal_errors( true );
+		$doc->loadHTML( '<?xml encoding="UTF-8"><div id="hdgm-root">' . $content . '</div>' );
+		libxml_clear_errors();
+		$xpath = new DOMXPath( $doc );
+		foreach ( iterator_to_array( $xpath->query( '//p' ) ) as $node ) {
+			$text = trim( preg_replace( '/\s+/u', ' ', $node->textContent ) );
+			if ( preg_match( '/^Nguồn\s*:/iu', $text ) && mb_strlen( $text ) < 120 ) {
+				$node->parentNode->removeChild( $node );
+			}
+		}
+		$root = $doc->getElementById( 'hdgm-root' );
+		$out  = '';
+		foreach ( $root->childNodes as $child ) {
+			$out .= $doc->saveHTML( $child );
+		}
+		return $out;
+	}
+
+	/**
+	 * Fix already-imported posts showing two sources: remove body source
+	 * lines, correct the footer source to the site the article was taken
+	 * from (by _hdgm_source_url), and drop a bold author line that merely
+	 * repeats the source name. Returns number of posts changed.
+	 */
+	public function fix_duplicate_sources() {
+		$posts = get_posts(
+			array(
+				'post_type'      => 'post',
+				'post_status'    => array( 'publish', 'draft', 'pending' ),
+				'posts_per_page' => -1,
+				'meta_key'       => '_hdgm_source_url', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			)
+		);
+		$changed = 0;
+		foreach ( $posts as $post ) {
+			$source_url = (string) get_post_meta( $post->ID, '_hdgm_source_url', true );
+			$name       = $this->source_display_name( $source_url );
+			$content    = $post->post_content;
+			// Split off the plugin footer (last right-aligned paragraph with Nguồn:).
+			$footer = '';
+			if ( preg_match( '#<p style="text-align:right;">(?:(?!</p>).)*Nguồn:(?:(?!</p>).)*</p>\s*$#s', $content, $m ) ) {
+				$footer  = $m[0];
+				$content = substr( $content, 0, -strlen( $m[0] ) );
+			}
+			$body    = $this->strip_body_source_lines( $content );
+			$newfoot = $footer;
+			if ( '' !== $newfoot ) {
+				// Correct the credited source name + link target.
+				$newfoot = preg_replace(
+					'#(<em>Nguồn:\s*<a href=")[^"]*("[^>]*>)[^<]*(</a></em>)#u',
+					'$1' . esc_url( $source_url ) . '$2' . esc_html( $name ) . '$3',
+					$newfoot
+				);
+				// Bold author repeating the source name is redundant.
+				$newfoot = preg_replace( '#<strong>' . preg_quote( $name, '#' ) . '</strong><br>#u', '', $newfoot );
+				$newfoot = preg_replace( '#<br><strong>' . preg_quote( $name, '#' ) . '</strong>#u', '', $newfoot );
+			}
+			$new = $body . $newfoot;
+			if ( $new !== $post->post_content ) {
+				wp_update_post( array( 'ID' => $post->ID, 'post_content' => $new ) );
+				$changed++;
+			}
+		}
+		return $changed;
 	}
 
 	private function resolve_categories( $detail, $summary_item, $enabled, $options = array() ) {

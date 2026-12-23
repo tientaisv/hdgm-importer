@@ -29,6 +29,7 @@ class HDGM_Importer_Admin {
 		add_action( 'admin_post_hdgm_importer_check_update', array( $this, 'handle_check_update' ) );
 		add_action( 'admin_post_hdgm_importer_quick_link', array( $this, 'handle_quick_link' ) );
 		add_action( 'admin_post_hdgm_importer_clean_newsletter', array( $this, 'handle_clean_newsletter' ) );
+		add_action( 'admin_post_hdgm_importer_fix_sources', array( $this, 'handle_fix_sources' ) );
 		add_action( 'wp_dashboard_setup', array( $this, 'dashboard_widget' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( HDGM_IMPORTER_FILE ), array( $this, 'action_links' ) );
 	}
@@ -282,6 +283,18 @@ class HDGM_Importer_Admin {
 		$cleaned = HDGM_Importer::instance()->clean_vatican_newsletter();
 		set_transient( 'hdgm_clean_nl_' . get_current_user_id(), $cleaned, 5 * MINUTE_IN_SECONDS );
 		wp_safe_redirect( admin_url( 'admin.php?page=hdgm-importer&hdgm_cleaned_nl=1#tab-log' ) );
+		exit;
+	}
+
+
+	public function handle_fix_sources() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Bạn không có quyền thực hiện thao tác này.', 'hdgm-importer' ) );
+		}
+		check_admin_referer( 'hdgm_importer_fix_sources' );
+		$changed = HDGM_Importer::instance()->fix_duplicate_sources();
+		set_transient( 'hdgm_fix_src_' . get_current_user_id(), $changed, 5 * MINUTE_IN_SECONDS );
+		wp_safe_redirect( admin_url( 'admin.php?page=hdgm-importer&hdgm_fixed_src=1#tab-log' ) );
 		exit;
 	}
 
@@ -754,6 +767,17 @@ class HDGM_Importer_Admin {
 				<?php wp_nonce_field( 'hdgm_importer_clean_newsletter' ); ?>
 				<?php submit_button( __( 'Dọn dòng newsletter Vatican', 'hdgm-importer' ), 'secondary', 'submit', false ); ?>
 			</form>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline-block" onsubmit="return confirm('<?php echo esc_js( __( 'Chuẩn hóa nguồn của mọi bài đã lấy: bài Vatican News ghi nguồn Vatican News, bài HDGM ghi nguồn Hội Đồng Giám Mục Việt Nam, gỡ dòng nguồn trùng trong thân bài?', 'hdgm-importer' ) ); ?>')">
+				<input type="hidden" name="action" value="hdgm_importer_fix_sources">
+				<?php wp_nonce_field( 'hdgm_importer_fix_sources' ); ?>
+				<?php submit_button( __( 'Chuẩn hóa nguồn bài đã lấy', 'hdgm-importer' ), 'secondary', 'submit', false ); ?>
+			</form>
+			<?php if ( isset( $_GET['hdgm_fixed_src'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+				$fixed_src = (int) get_transient( 'hdgm_fix_src_' . get_current_user_id() );
+				delete_transient( 'hdgm_fix_src_' . get_current_user_id() );
+				?>
+				<div class="notice notice-success"><p><?php echo esc_html( sprintf( __( 'Đã chuẩn hóa nguồn cho %d bài.', 'hdgm-importer' ), $fixed_src ) ); ?></p></div>
+			<?php endif; ?>
 			<?php if ( isset( $_GET['hdgm_cleaned_nl'] ) ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 				$cleaned_nl = (int) get_transient( 'hdgm_clean_nl_' . get_current_user_id() );
 				delete_transient( 'hdgm_clean_nl_' . get_current_user_id() );

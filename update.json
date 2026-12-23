@@ -1,8 +1,8 @@
 {
-  "version": "0.7.5",
-  "download_url": "https://raw.githubusercontent.com/tientaisv/hdgm-importer/main/releases/hdgm-importer-0.7.5.zip",
+  "version": "0.7.6",
+  "download_url": "https://raw.githubusercontent.com/tientaisv/hdgm-importer/main/releases/hdgm-importer-0.7.6.zip",
   "homepage": "https://github.com/tientaisv/hdgm-importer",
-  "changelog": "Bỏ dòng mời đăng ký newsletter Vatican News; nút dọn các bài đã đăng.",
+  "changelog": "Một bài một nguồn đúng nơi đã lấy; nút chuẩn hóa nguồn bài cũ.",
   "requires": "6.0",
   "tested": "7.2",
   "requires_php": "7.4"
