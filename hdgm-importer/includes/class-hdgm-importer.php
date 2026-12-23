@@ -843,6 +843,16 @@ class HDGM_Importer {
 	}
 
 	private function resolve_categories( $detail, $summary_item, $enabled, $options = array() ) {
+		// Multiple explicit destinations win over everything else.
+		$multi = array();
+		foreach ( (array) ( $options['wp_cats'] ?? array() ) as $cat_id ) {
+			if ( (int) $cat_id > 0 && term_exists( (int) $cat_id, 'category' ) ) {
+				$multi[] = (int) $cat_id;
+			}
+		}
+		if ( ! empty( $multi ) ) {
+			return array_values( array_unique( $multi ) );
+		}
 		$override = $options['wp_cat'] ?? '';
 		if ( '' !== $override && 'auto' !== (string) $override && (int) $override > 0 && term_exists( (int) $override, 'category' ) ) {
 			return array( (int) $override );
