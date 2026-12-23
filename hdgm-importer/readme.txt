@@ -4,7 +4,7 @@ Tags: import, rss, cron, hdgm, catholic
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.7.8
+Stable tag: 0.7.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -45,6 +45,10 @@ Lưu ý: nội dung thuộc về Hội Đồng Giám Mục Việt Nam. Hãy ghi 
 4. Bấm "Chạy lấy bài ngay" để test, sau đó bật cron nếu muốn chạy tự động.
 
 == Changelog ==
+
+= 0.7.9 =
+* Ô chọn category đích dùng Select2 multiple có tìm kiếm (thư viện đóng
+  gói kèm plugin) ở widget Dashboard và tab Lấy theo link.
 
 = 0.7.8 =
 * Lấy bài theo link chọn được nhiều category đích (gõ tìm, chip gỡ được)

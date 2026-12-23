@@ -31,7 +31,18 @@ class HDGM_Importer_Admin {
 		add_action( 'admin_post_hdgm_importer_clean_newsletter', array( $this, 'handle_clean_newsletter' ) );
 		add_action( 'admin_post_hdgm_importer_fix_sources', array( $this, 'handle_fix_sources' ) );
 		add_action( 'wp_dashboard_setup', array( $this, 'dashboard_widget' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( HDGM_IMPORTER_FILE ), array( $this, 'action_links' ) );
+	}
+
+	/** Select2 (bundled) for searchable multi-category pickers. */
+	public function enqueue_assets( $hook ) {
+		if ( 'index.php' !== $hook && 'toplevel_page_hdgm-importer' !== $hook ) {
+			return;
+		}
+		$base = plugin_dir_url( HDGM_IMPORTER_FILE ) . 'assets/';
+		wp_enqueue_style( 'hdgm-select2', $base . 'select2.min.css', array(), '4.1.0-rc.0' );
+		wp_enqueue_script( 'hdgm-select2', $base . 'select2.min.js', array( 'jquery' ), '4.1.0-rc.0', true );
 	}
 
 	public function action_links( $links ) {
@@ -168,7 +179,8 @@ class HDGM_Importer_Admin {
 	private function parse_wp_cats( $raw ) {
 		$ids  = array();
 		$mode = '';
-		foreach ( explode( ',', (string) $raw ) as $token ) {
+		$tokens = is_array( $raw ) ? $raw : explode( ',', (string) $raw );
+		foreach ( $tokens as $token ) {
 			$token = trim( $token );
 			if ( 'map' === $token ) {
 				$mode = '' === $mode ? 'map' : $mode;
@@ -182,87 +194,49 @@ class HDGM_Importer_Admin {
 	}
 
 	/**
-	 * Multi-category picker: type to search, each pick becomes a removable
-	 * chip. Hidden field carries "map,auto,12,34". $default_map preselects
-	 * the "follow mappings" chip (link tab); widget starts empty + required.
+	 * Searchable multi-category picker (Select2). Values: "map", "auto",
+	 * or category IDs; specific categories replace map/auto and vice versa.
 	 */
 	private function render_multi_cat_picker( $field_name, $default_map = false, $required = false ) {
 		$uid = 'hdgm-mc-' . wp_unique_id();
 		?>
-		<div class="hdgm-multi-cat" id="<?php echo esc_attr( $uid ); ?>">
-			<div class="hdgm-mc-chips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px"></div>
-			<input type="text" class="hdgm-mc-search widefat" list="<?php echo esc_attr( $uid ); ?>-list" autocomplete="off"
-				placeholder="<?php esc_attr_e( 'Gõ để tìm category, chọn xong gõ tiếp để thêm category nữa…', 'hdgm-importer' ); ?>">
-			<input type="hidden" class="hdgm-mc-value" name="<?php echo esc_attr( $field_name ); ?>" value="<?php echo $default_map ? 'map' : ''; ?>">
-			<datalist id="<?php echo esc_attr( $uid ); ?>-list">
-				<option value="<?php esc_attr_e( 'Theo danh mục đã map', 'hdgm-importer' ); ?>" data-value="map"></option>
-				<option value="<?php esc_attr_e( 'Tự tạo theo danh mục gốc của bài', 'hdgm-importer' ); ?>" data-value="auto"></option>
-				<?php foreach ( $this->wp_category_paths() as $term_id => $path ) : ?>
-					<option value="<?php echo esc_attr( $path ); ?>" data-value="<?php echo esc_attr( $term_id ); ?>"></option>
-				<?php endforeach; ?>
-			</datalist>
-		</div>
+		<select id="<?php echo esc_attr( $uid ); ?>" class="hdgm-multi-cat" name="<?php echo esc_attr( $field_name ); ?>[]" multiple="multiple" style="width:100%">
+			<option value="map" <?php selected( $default_map ); ?>><?php esc_html_e( 'Theo danh mục đã map', 'hdgm-importer' ); ?></option>
+			<option value="auto"><?php esc_html_e( 'Tự tạo theo danh mục gốc của bài', 'hdgm-importer' ); ?></option>
+			<?php foreach ( $this->wp_category_paths() as $term_id => $path ) : ?>
+				<option value="<?php echo esc_attr( $term_id ); ?>"><?php echo esc_html( $path ); ?></option>
+			<?php endforeach; ?>
+		</select>
 		<script>
-		(function () {
-			var root = document.getElementById('<?php echo esc_js( $uid ); ?>');
-			if (!root) { return; }
-			var input = root.querySelector('.hdgm-mc-search');
-			var hidden = root.querySelector('.hdgm-mc-value');
-			var chipsBox = root.querySelector('.hdgm-mc-chips');
-			var byLabel = {}, byValue = {};
-			root.querySelectorAll('datalist option').forEach(function (opt) {
-				byLabel[opt.value.trim()] = opt.getAttribute('data-value');
-				byValue[opt.getAttribute('data-value')] = opt.value.trim();
-			});
-			var selected = hidden.value ? hidden.value.split(',').filter(Boolean) : [];
-			function render() {
-				hidden.value = selected.join(',');
-				chipsBox.innerHTML = '';
-				selected.forEach(function (value) {
-					var chip = document.createElement('span');
-					chip.style.cssText = 'background:#eef4ff;border:1px solid #b9cdf2;border-radius:999px;padding:2px 6px 2px 10px;font-size:12px;display:inline-flex;gap:6px;align-items:center';
-					chip.textContent = byValue[value] || value;
-					var x = document.createElement('button');
-					x.type = 'button'; x.textContent = '×'; x.title = '<?php echo esc_js( __( 'Bỏ category này', 'hdgm-importer' ) ); ?>';
-					x.style.cssText = 'border:0;background:none;cursor:pointer;font-size:14px;line-height:1;padding:0 2px';
-					x.addEventListener('click', function () {
-						selected = selected.filter(function (v) { return v !== value; });
-						render();
-					});
-					chip.appendChild(x);
-					chipsBox.appendChild(chip);
+		jQuery(function ($) {
+			var $select = $('#<?php echo esc_js( $uid ); ?>');
+			if (!$select.length) { return; }
+			if ($.fn.select2) {
+				$select.select2({
+					width: '100%',
+					placeholder: '<?php echo esc_js( __( 'Gõ để tìm và chọn category đích (chọn được nhiều)…', 'hdgm-importer' ) ); ?>',
+					allowClear: true
 				});
-				input.style.borderColor = '';
 			}
-			function tryAdd() {
-				var value = byLabel[input.value.trim()];
-				if (typeof value === 'undefined') { return false; }
-				// Specific categories replace map/auto and vice versa.
-				if (value === 'map' || value === 'auto') { selected = [value]; }
-				else {
-					selected = selected.filter(function (v) { return v !== 'map' && v !== 'auto'; });
-					if (selected.indexOf(value) === -1) { selected.push(value); }
+			$select.on('change', function () {
+				var values = $select.val() || [];
+				var specific = values.filter(function (v) { return v !== 'map' && v !== 'auto'; });
+				if (specific.length && values.length !== specific.length) {
+					$select.val(specific).trigger('change.select2');
+				} else if (values.indexOf('map') !== -1 && values.indexOf('auto') !== -1) {
+					$select.val([values[values.length - 1]]).trigger('change.select2');
 				}
-				input.value = '';
-				render();
-				return true;
-			}
-			input.addEventListener('input', tryAdd);
-			input.addEventListener('change', tryAdd);
-			input.addEventListener('focus', function () { input.select(); });
+			});
 			<?php if ( $required ) : ?>
-			input.form.addEventListener('submit', function (e) {
-				tryAdd();
-				if (!selected.length) {
+			$select.closest('form').on('submit', function (e) {
+				if (!($select.val() || []).length) {
 					e.preventDefault();
-					input.style.borderColor = '#d63638';
-					input.focus();
 					alert('<?php echo esc_js( __( 'Hãy gõ tìm và chọn ít nhất một Category WordPress đích trước khi lấy bài.', 'hdgm-importer' ) ); ?>');
+					$select.select2('open');
 				}
 			});
 			<?php endif; ?>
-			render();
-		})();
+		});
 		</script>
 		<?php
 	}
@@ -317,8 +291,9 @@ class HDGM_Importer_Admin {
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- links are validated per line in import_by_links().
 		$links  = preg_split( '/\r\n|\r|\n/', (string) wp_unslash( $_POST['hdgm_quick_links'] ?? '' ) );
 		$status = sanitize_key( wp_unslash( $_POST['hdgm_quick_status'] ?? '' ) );
-		$wp_cats_raw = isset( $_POST['hdgm_quick_wp_cats'] ) ? sanitize_text_field( wp_unslash( $_POST['hdgm_quick_wp_cats'] ) ) : '';
-		if ( '' === trim( $wp_cats_raw ) ) {
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- values validated in parse_wp_cats().
+		$wp_cats_raw = isset( $_POST['hdgm_quick_wp_cats'] ) ? array_map( 'sanitize_text_field', wp_unslash( (array) $_POST['hdgm_quick_wp_cats'] ) ) : array();
+		if ( empty( $wp_cats_raw ) ) {
 			set_transient(
 				'hdgm_quick_result_' . get_current_user_id(),
 				array(
@@ -383,7 +358,8 @@ class HDGM_Importer_Admin {
 		check_admin_referer( 'hdgm_importer_import_links' );
 		$raw   = isset( $_POST['hdgm_links'] ) ? sanitize_textarea_field( wp_unslash( $_POST['hdgm_links'] ) ) : '';
 		$links = preg_split( '/\s+/u', trim( $raw ) );
-		$cat_options = $this->parse_wp_cats( isset( $_POST['hdgm_link_wp_cats'] ) ? sanitize_text_field( wp_unslash( $_POST['hdgm_link_wp_cats'] ) ) : 'map' );
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- values validated in parse_wp_cats().
+		$cat_options = $this->parse_wp_cats( isset( $_POST['hdgm_link_wp_cats'] ) ? array_map( 'sanitize_text_field', wp_unslash( (array) $_POST['hdgm_link_wp_cats'] ) ) : array( 'map' ) );
 		$status      = isset( $_POST['hdgm_link_status'] ) ? sanitize_key( wp_unslash( $_POST['hdgm_link_status'] ) ) : '';
 		HDGM_Importer::instance()->import_by_links(
 			$links,
