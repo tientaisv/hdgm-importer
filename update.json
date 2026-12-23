@@ -1,8 +1,8 @@
 {
-  "version": "0.7.9",
-  "download_url": "https://raw.githubusercontent.com/tientaisv/hdgm-importer/main/releases/hdgm-importer-0.7.9.zip",
+  "version": "0.8.0",
+  "download_url": "https://raw.githubusercontent.com/tientaisv/hdgm-importer/main/releases/hdgm-importer-0.8.0.zip",
   "homepage": "https://github.com/tientaisv/hdgm-importer",
-  "changelog": "Chọn category đích bằng Select2 multiple có tìm kiếm.",
+  "changelog": "Nhập kèm video đầu bài Vatican News; nút bổ sung video bài cũ.",
   "requires": "6.0",
   "tested": "7.2",
   "requires_php": "7.4"

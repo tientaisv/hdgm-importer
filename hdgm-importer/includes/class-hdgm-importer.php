@@ -842,6 +842,45 @@ class HDGM_Importer {
 		return $changed;
 	}
 
+	/**
+	 * Backfill hero YouTube video into already-imported Vatican posts that
+	 * were imported before video extraction existed. Returns posts changed.
+	 */
+	public function backfill_vatican_videos() {
+		$posts = get_posts(
+			array(
+				'post_type'      => 'post',
+				'post_status'    => array( 'publish', 'draft', 'pending' ),
+				'posts_per_page' => -1,
+				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+					array(
+						'key'     => '_hdgm_source_url',
+						'value'   => 'vaticannews.va',
+						'compare' => 'LIKE',
+					),
+				),
+			)
+		);
+		$changed = 0;
+		foreach ( $posts as $post ) {
+			if ( false !== strpos( $post->post_content, 'youtube.com/watch?v=' ) || false !== strpos( $post->post_content, 'youtu.be/' ) ) {
+				continue;
+			}
+			$detail = HDGM_API::article_detail( (string) get_post_meta( $post->ID, '_hdgm_source_url', true ) );
+			if ( is_wp_error( $detail ) || ! preg_match( '#https://www\.youtube\.com/watch\?v=([A-Za-z0-9_-]{6,})#', (string) ( $detail['content'] ?? '' ), $m ) ) {
+				continue;
+			}
+			wp_update_post(
+				array(
+					'ID'           => $post->ID,
+					'post_content' => '<p>https://www.youtube.com/watch?v=' . $m[1] . '</p>' . "\n" . $post->post_content,
+				)
+			);
+			$changed++;
+		}
+		return $changed;
+	}
+
 	private function resolve_categories( $detail, $summary_item, $enabled, $options = array() ) {
 		// Multiple explicit destinations win over everything else.
 		$multi = array();

@@ -287,6 +287,18 @@ class HDGM_API {
 		if ( '' === $title || '' === trim( wp_strip_all_tags( $content ) ) ) {
 			return new WP_Error( 'hdgm_vatican_parse', __( 'Không đọc được nội dung bài Vatican News.', 'hdgm-importer' ) );
 		}
+		// Hero video sits outside article__text (mediaContent embed iframe
+		// with data-src, plus og:video). Prepend its YouTube URL so
+		// WordPress oEmbed renders the player in the imported post.
+		$video_id = '';
+		if ( preg_match( '#property="og:video" content="https?://(?:www\.)?(?:youtube\.com/watch\?v=|youtu\.be/)([A-Za-z0-9_-]{6,})#', $html, $m ) ) {
+			$video_id = $m[1];
+		} elseif ( preg_match( '#<iframe[^>]+data-src="(?:https?:)?//(?:www\.)?youtube(?:-nocookie)?\.com/embed/([A-Za-z0-9_-]{6,})#', $html, $m ) ) {
+			$video_id = $m[1];
+		}
+		if ( '' !== $video_id && false === strpos( $content, $video_id ) ) {
+			$content = '<p>https://www.youtube.com/watch?v=' . $video_id . '</p>' . "\n" . $content;
+		}
 		$slug = basename( (string) wp_parse_url( $url, PHP_URL_PATH ), '.html' );
 		return array(
 			'id'              => 'vn-' . md5( $url ),
